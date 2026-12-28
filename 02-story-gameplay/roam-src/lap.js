@@ -1,5 +1,8 @@
 import * as T from 'three'
 import {makeHuman} from './actors.js'
+import {ORIGINS} from './places.js'
+const [XX_OX,XX_OY,XX_OZ]=ORIGINS.xiaoxiang
+const STADIUM_X=-641.92+XX_OX,STADIUM_Z=-398.48+XX_OZ
 const PI=Math.PI,R=41.37,H=42.195,total=4*H+PI*2*R
 // Path begins at the middle of the eastern straight.
 function rail(t,lane=0){
@@ -10,7 +13,7 @@ function rail(t,lane=0){
  else if((a-=PI*R)<=2*H){x=-r;z=-H+a;yaw=PI}
  else if((a-=2*H)<=PI*R){yaw=PI+a/R;x=r*Math.cos(yaw);z=H-r*Math.sin(yaw)}
  else{x=r;z=H-(a-PI*R);yaw=2*PI}
- return {x:x-641.92,z:z-398.48,yaw}
+ return {x:x+STADIUM_X,z:z+STADIUM_Z,yaw}
 }
 export function race(scene,s,{play,toast,save,stop,ride,dialog}){
  const score=document.createElement('canvas');score.width=896;score.height=376
@@ -19,12 +22,12 @@ export function race(scene,s,{play,toast,save,stop,ride,dialog}){
  const mat=new T.MeshBasicMaterial({map:display,toneMapped:false})
  scene.add(boards);boards.visible=false
  for(const side of [-1,1]){
-  const panel=new T.Mesh(plane,mat);panel.position.set(-641.92,15.11,-398.48+103.49*side)
+  const panel=new T.Mesh(plane,mat);panel.position.set(STADIUM_X,15.11+XX_OY,STADIUM_Z+103.49*side)
   panel.rotation.y=side<0?0:PI;boards.add(panel)
  }
  let key=''
  function board(){
-  boards.visible=s.id==='xiaoxiang'&&!s.room&&Math.hypot(s.x+641.92,s.z+398.48)<255
+  boards.visible=!s.room&&Math.hypot(s.x-STADIUM_X,s.z-STADIUM_Z)<255
   if(!boards.visible)return
   const lap=s.lap
   const title=lap?Math.max(0,lap.elapsed).toFixed(1)+' s':'C S U'
@@ -47,12 +50,12 @@ export function race(scene,s,{play,toast,save,stop,ride,dialog}){
   const gate=new T.TorusGeometry(2.78,.075,7,56),a=new T.MeshBasicMaterial({color:0x50efd2}),b=new T.MeshBasicMaterial({color:0xffcc66}),c=new T.MeshBasicMaterial({color:0x61adbd,transparent:true,opacity:.29,depthWrite:false})
   for(let i=0;i<24;i++){
    const p=rail((i+1)/24),mesh=new T.Mesh(gate,a)
-   mesh.position.set(p.x,.32,p.z);mesh.rotation.y=p.yaw
+   mesh.position.set(p.x,.32+XX_OY,p.z);mesh.rotation.y=p.yaw
    group.add(mesh);dots.push({mesh,p,a,b,c})
   }
   runners=Array.from({length:3},(_,i)=>{let m=makeHuman(1+i*3);group.add(m);return m})
  }
- function valid(){return !s.room&&s.id==='xiaoxiang'&&Math.hypot(s.x+641.92,s.z+398.48)<108}
+ function valid(){return !s.room&&Math.hypot(s.x-STADIUM_X,s.z-STADIUM_Z)<108}
  function cancel(bare){
   if(s.lap&&!bare)toast('已结束计时')
   s.lap=null;group.visible=false;s.challenge=''
@@ -61,7 +64,7 @@ export function race(scene,s,{play,toast,save,stop,ride,dialog}){
   if(!runners)make()
   if(s.ride)stop()
   const p=rail(0)
-  Object.assign(s,p,{pitch:-.02,y:.17,item:0,jump:0,vy:0,speed:0,velocity:0,nav:null})
+  Object.assign(s,p,{pitch:-.02,y:.17+XX_OY,item:0,jump:0,vy:0,speed:0,velocity:0,nav:null})
   if(bike)ride()
   s.lap={bike,count:0,elapsed:-2.96,tick:0};group.visible=true
  }
@@ -86,7 +89,7 @@ export function race(scene,s,{play,toast,save,stop,ride,dialog}){
   }
   runners.forEach((m,j)=>{
    const v=lap.bike?5.63-j*.44:5.23+j*.42,pt=rail(Math.max(0,k*v/total)%1,[-3.08,-1.65,2.75][j])
-   m.position.set(pt.x,.17,pt.z);m.rotation.y=pt.yaw
+   m.position.set(pt.x,.17+XX_OY,pt.z);m.rotation.y=pt.yaw
    m.userData.animate({time:time+j*.31,dt,run:k>0,speed:k<0?0:v})
   })
   const p=dots[lap.count].p,d=Math.hypot(s.x-p.x,s.z-p.z)

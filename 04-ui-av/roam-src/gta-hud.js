@@ -9,10 +9,6 @@ const STYLE = `
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28); pointer-events: auto;
   max-width: calc(100vw - 24px); flex-wrap: nowrap; justify-content: center;
 }
-@media (max-width: 1340px) {
-  #csu-gta-bar { top: 96px; }
-  #csu-gta-alert { top: 136px; }
-}
 #csu-gta-bar.is-hidden,
 .cg-wanted[hidden],
 .cg-signal[hidden],
@@ -99,6 +95,10 @@ const STYLE = `
 }
 .cg-btn.is-ghost { background: rgba(255,255,255,0.1); color: #e6f6f2; }
 .cg-btn:hover { filter: brightness(1.08); }
+@media (max-width: 1480px) {
+  #csu-gta-bar { top: 96px; }
+  #csu-gta-alert { top: 138px; }
+}
 `;
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

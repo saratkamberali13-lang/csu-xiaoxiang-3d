@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {makeHuman} from './actors.js'
 import {dist} from './crowd.js'
+import {ORIGINS} from './places.js'
 // 林遥 and the events are original fiction. Story deltas are committed at the
 // choice itself; closing a dialogue or reloading never consumes a second turn.
 const plot=[
@@ -23,7 +24,8 @@ const plot=[
 ]
 const endings=['各自的路','下一首歌','同一片晚霞']
 const opt=(label,run)=>({label,run})
-const hill={x:105,z:100,yaw:-1.06}
+const [XX_OX,XX_OY,XX_OZ]=ORIGINS.xiaoxiang
+const hill={x:105+XX_OX,z:100+XX_OZ,yaw:-1.06}
 function level(x,z){
  const q=((x-hill.x)/10.6)**2+((z-hill.z)/8.2)**2
  return q>=1?0:2.12*(1-T.MathUtils.smoothstep(q,.03,1))
@@ -56,7 +58,7 @@ function hillside(){
   let t=i*2.39996,r=Math.sqrt((i+1)/2000)*.72+.2,x=10.57*r*Math.sin(t),z=8.18*r*Math.cos(t)
   temp.position.set(x,level(x+hill.x,z+hill.z)+.024,z);temp.rotation.set(.29*Math.cos(i),t,.65*Math.sin(t));temp.scale.set(1,.44+.36*Math.sin(i*3.13),1);temp.updateMatrix();grass.setMatrixAt(i,temp.matrix)
  }
- g.add(grass);g.position.set(hill.x,0,hill.z);return g
+ g.add(grass);g.position.set(hill.x,XX_OY,hill.z);return g
 }
 export function evening(scene,s,{travel,toast,play,dialog,save,seat,zone,ground}){
  const row=s.campuses.find(c=>c.id==='xiaoxiang')
@@ -75,7 +77,7 @@ export function evening(scene,s,{travel,toast,play,dialog,save,seat,zone,ground}
   if(s.ride)return toast('先停车，再到长椅旁坐下')
   couple=together
   s.item=0;s.first=false;s.cycle=false;s.weather='晚霞';s.hour=18.28
-  seat(sitting(together?-.45:0));s.y=level(s.x,s.z);s.seated.outdoor=true;ground(s.y)
+  seat(sitting(together?-.45:0));s.y=XX_OY+level(s.x,s.z);s.seated.outdoor=true;ground(s.y)
   s.pitch=-.056;s.yaw+=.33;elapsed=0;notes=0;play('bell');save()
   toast(together?'林遥把借书单折成一只小船。　·　E 起身':'坐看晚霞　·　移动鼠标环顾　·　E 起身')
  }
@@ -152,7 +154,7 @@ export function evening(scene,s,{travel,toast,play,dialog,save,seat,zone,ground}
     if(elapsed>=notes*.51+.48&&notes<song.length)play('note',{index:song[notes++]})
    }
    if(!couple)return
-   const [x,z,yaw]=sitting(.45);friend.position.set(x,level(x,z),z);friend.rotation.y=yaw+.12*Math.sin(time*.8)
+   const [x,z,yaw]=sitting(.45);friend.position.set(x,XX_OY+level(x,z),z);friend.rotation.y=yaw+.12*Math.sin(time*.8)
    s.storyText='晚风有信　·　同一片晚霞'
   }else{
    if(!set.active||set.done)return
@@ -165,5 +167,5 @@ export function evening(scene,s,{travel,toast,play,dialog,save,seat,zone,ground}
   }
   friend.visible=true;friend.userData.animate({time,dt,sit:!!sitHere,chat:s.panel==='dialog'})
  }
- return {menu,target,update,attach,stop,hill}
+ return {menu,target,update,attach,stop,hill,hillHeight:level}
 }

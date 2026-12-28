@@ -1,7 +1,7 @@
 import * as T from 'three'
-import {openZone} from './zone.js'
+import {openUnifiedWorld} from './world.js'
 import {daylight} from './light.js'
-import {campuses} from './places.js'
+import {campuses,allPlaces,ORIGINS} from './places.js'
 import {makeUI} from './ui.js'
 import {createXxHall} from './xxhall.js'
 import {traceSurface} from './trace.js'
@@ -26,7 +26,7 @@ const canvas=document.getElementById('game'), sin=Math.sin,cos=Math.cos,clamp=T.
 const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
 renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
-const scene=new T.Scene(),camera=new T.PerspectiveCamera(66,innerWidth/innerHeight,.035,2000)
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(66,innerWidth/innerHeight,.035,2800)
 scene.background=new T.Color(0xadc6db)
 scene.add(camera)
 const sun=daylight(scene,renderer,camera),audio=makeAudio(),hero=makeHuman(0),hands=makeHands(),crowd=people(scene)
@@ -57,23 +57,15 @@ const trace=()=>traceSurface(camera,indoor?.group||zone.root,new T.Vector3(s.x,l
 const act=activities(s,{open:dialog,toast,play,save,travel,enter,leave,seat,stop,ride,still,interact:()=>s.rush?rush.interact():act.action(),camera,scene,hero,hands,trace,inside:()=>indoor})
 const event=race(scene,s,{play,toast,save,stop,ride,dialog})
 const sky=makeSky({s,camera,scene,canvas,keys,zone:()=>zone,command,land:()=>{
- s.nearest=location.places.reduce((p,b)=>dist(s,p)<dist(s,b)?p:b)
- travelIndex=location.places.indexOf(s.nearest)
+ const curId=zone.campusAt(s.x,s.z)
+ location=campuses.find(c=>c.id===curId)||campuses[0]
+ s.id=location.id;s.campus=location.name
+ s.nearest=allPlaces.reduce((p,b)=>dist(s,p)<dist(s,b)?p:b)
+ travelIndex=Math.max(0,location.places.indexOf(s.nearest))
  lastGround=s.y;crowd.reset(s,zone);clear();ui.visible(s.visible);save()}})
 const rush=rushHour(scene,s,{play,toast,dialog,save,ride,stop,crowd,travel,zone:()=>zone,ground:y=>lastGround=y})
 const stroll=evening(scene,s,{play,toast,dialog,save,travel,seat,zone:()=>zone,ground:y=>lastGround=y})
-const links=roads(scene,s,{load:id=>openZone(id,sun.material,()=>{}),zone:()=>zone,toast,cross(fresh,[dx,dy,dz],routeId){
- const prevId=s.id
- zone=fresh;location=campuses.find(c=>c.id===fresh.H.id)
- let ti=location.places.findIndex(p=>p.routeId===routeId&&p.to===prevId)
- if(ti<0)ti=location.places.findIndex(p=>p.to===prevId)
- if(ti<0)ti=0
- travelIndex=ti
- for(const p of [s,...crowd.list,...crowd.bikes]){p.x+=dx;p.y+=dy;p.z+=dz}
- lastGround+=dy
- s.id=location.id;s.campus=location.name;s.nearest=location.places[travelIndex];s.place=s.nearest.name
- act.clearFX();stroll.attach(zone);gtaTraffic.reset(s.id,zone);gtaLaw.reset();save()
-}})
+const links=roads(scene,s,{toast})
 const gta=createGtaMode(s,{toast,play})
 const gtaLaw=createGtaLaw(scene,s,gta,{toast,play,save})
 const gtaTraffic=createGtaTraffic(scene,s,{onCollision:info=>gtaLaw.onCollision(info)})
@@ -201,30 +193,34 @@ function dropRoom(){
  scene.remove(indoor.group);indoor.dispose();indoor=null;s.room='';zone.root.visible=true
 }
 const tick=()=>new Promise(resolve=>requestAnimationFrame(resolve))
-async function travel(row,index,nav=-1){
- if(!row||!row.places[index]||busy&&zone)return
- if(s.sky){sky.cancel();ui.visible(s.visible)}
- links.reset();busy=true;release()
- const p=row.places[index],title=row.name+'　·　'+p.name
- ui.loading(title,.01);await tick()
+async function initWorld(startRow,startIdx){
+ busy=true;release()
+ ui.loading('中南大学三校区无缝开放大世界',.02);await tick()
  try{
-  dropRoom();stepReset()
-  if(!zone||zone.H.id!==row.id){
-   if(zone){scene.remove(zone.root);zone.dispose();zone=null;renderer.renderLists.dispose()}
-   zone=await openZone(row.id,sun.material,n=>ui.loading(title,n))
-   scene.add(zone.root)
-  }
-  location=row;travelIndex=index;links.attach(zone);stroll.attach(zone)
-  Object.assign(s,{id:row.id,campus:row.name,place:p.name,x:p.x,z:p.z,y:zone.ground(p.x,p.z),pitch:p.pitch,yaw:p.yaw,nearest:p,nav:row.places[nav]||null,focus:null})
-  lastGround=s.y;crowd.reset(s,zone);gtaTraffic.reset(s.id,zone);gtaLaw.reset();ui.loading(title,.94)
-  await tick()
-  draw(.016,true)
-  await tick()
-  ui.loading(title,1);await tick();busy=false;ui.loading('',0);play('bell');save()
-  toast(nav>=0?(s.nav?'导航至 '+s.nav.name:'已到达 '+p.name):roomNames[p.type]?'按 E 进入'+roomNames[p.type]:'按 1 扫描地标　·　G 叫车　·　M 地图')
+  zone=await openUnifiedWorld(sun.material,links,(n,msg)=>ui.loading(msg||'中南大学三校区无缝开放大世界',n))
+  zone.setHillProvider(stroll.hillHeight)
+  scene.add(zone.root)
+  gtaTraffic.init(zone)
+  await travel(startRow,startIdx,-1,true)
+  ui.loading('',0);busy=false
  }catch(e){
-  console.error(e);ui.loading('读取校区失败，请检查 data 目录',0);showError(e.message)
+  console.error(e);ui.loading('读取三校区数据失败，请检查 runtime/data 目录',0);showError(e.message)
  }
+}
+async function travel(row,index,nav=-1,silentBoot=false){
+ if(!row||!row.places[index]||!zone)return
+ if(s.sky){sky.cancel();ui.visible(s.visible)}
+ links.clear()
+ dropRoom();stepReset()
+ const p=row.places[index]
+ location=row;travelIndex=index
+ Object.assign(s,{id:row.id,campus:row.name,place:p.name,x:p.x,z:p.z,y:zone.ground(p.x,p.z),pitch:p.pitch,yaw:p.yaw,nearest:p,nav:row.places[nav]||null,focus:null})
+ lastGround=s.y;crowd.reset(s,zone);gtaLaw.reset()
+ if(silentBoot){
+  await tick();draw(.016,true);await tick()
+ }
+ play('bell');save()
+ toast(nav>=0?(s.nav?'导航至 '+s.nav.name:'已到达 '+p.name):roomNames[p.type]?'已直达 '+row.name+' · '+p.name+'（按 E 进入'+roomNames[p.type]+'）':'已无缝抵达 '+row.name+' · '+p.name+'　·　G 叫车 · M 大地图 · Y 跨校路线')
 }
 function ride(b=null){
  if(indoor||s.seated||s.jump>.15)return toast('请先回到室外平地')
@@ -367,6 +363,15 @@ function controls(){
  }
  let best=Infinity,chosen=null
  const pick=(kind,p,label,score)=>{if(score<best){best=score;chosen={kind,p,label}}}
+ if(!indoor&&!s.sky){
+  const curCid=zone.campusAt(s.x,s.z)
+  if(curCid&&curCid!==s.id){
+   location=campuses.find(c=>c.id===curCid)||location
+   s.id=location.id;s.campus=location.name
+   toast('已无缝进入 '+s.campus)
+   save()
+  }
+ }
  if(s.seated)pick('up',null,s.seated.outdoor?'起身　·　K 留影':'起身',0)
  else if(s.ride)pick('down',null,'停车下车',0)
  else if(indoor){
@@ -375,11 +380,11 @@ function controls(){
    pick('indoor',p,p.label,d+(p.kind==='exit'?.48:0))
   }
  }else{
-  let near=location.places[0],d=Infinity
-  for(let p of location.places){const x=dist(s,p);if(x<d){near=p;d=x}}
+  let near=allPlaces[0],d=Infinity
+  for(let p of allPlaces){const x=dist(s,p);if(x<d){near=p;d=x}}
   s.nearest=near;s.place=near.name
   const [ax,az]=near.door,portal=Math.hypot(s.x-ax,s.z-az)
-  const west=s.id==='xiaoxiang'&&near.type==='library'
+  const west=near.campusId==='xiaoxiang'&&near.type==='library'
   const place=west?'图书馆西门':roomNames[near.type]
   if(place&&(portal<(west?7.2:5.7)||d<5.5))pick('building',near,'进入'+place,d<1.49?-.1:2.66)
   else if(d<18&&!near.collected)pick('walk',near,'收集地标印章',3.1)
@@ -389,7 +394,7 @@ function controls(){
   for(const p of crowd.list)if(p.active&&!p.bike&&dist(s,p)<3.1&&front(p)>.35)pick('person',p,'和'+p.name+'交谈',dist(s,p)*.75+.41*(1-front(p)))
  }
  if(s.ride){
-  const near=location.places.reduce((p,b)=>dist(s,p)<dist(s,b)?p:b)
+  const near=allPlaces.reduce((p,b)=>dist(s,p)<dist(s,b)?p:b)
   s.nearest=near;s.place=near.name
  }
  s.target=chosen;s.prompt=chosen?.label||''
@@ -484,16 +489,18 @@ function draw(dt,init=false){
  if(s.cycle&&live)s.hour=(s.hour+live*.04)%24
  if(s.sky){
   elapsed+=live;sky.update(live)
+  const curCid=zone.campusAt(s.x,s.z)
+  if(curCid&&curCid!==s.id){location=campuses.find(c=>c.id===curCid)||location;s.id=location.id;s.campus=location.name}
   const {night,wind,snow}=sun.update({...s,quality:q},elapsed,dt)
   zone.update(s.x,s.z,q,elapsed,night,snow,wind)
-  links.update(q,elapsed,night,snow,wind);stroll.update(0,elapsed);sky.prepare(q)
+  links.update();stroll.update(0,elapsed);sky.prepare(q)
   sun.U.reflecting.value=0;hero.visible=hands.visible=false
   renderer.shadowMap.needsUpdate=frameN%4===0;renderer.render(scene,camera)
   if(photo){takePhoto();s.shutter=0;toast('已保存航拍画面')}
   ui.update(s);audio.update(s,dt,elapsed);frameN++;return
  }
  if(!init){elapsed+=live;act.update(live);if(live){move(live);gtaTraffic.update(live,zone,indoor,crowd);gtaLaw.update(live,zone,indoor);gtaStory.update();gtaLife.update()}}
- links.update(q,elapsed,...ambient)
+ links.update()
  stroll.update(live,elapsed)
  viewpoint(dt)
  if(hold&&live)act.use(true)
@@ -510,7 +517,7 @@ function draw(dt,init=false){
  hero.userData.animate(p);hands.userData.animate(p)
  hands.visible=false
  if(!indoor&&q){
-  const wp={yuelu:s.z<0?11.6:1.87,lunan:-.51,tianxin:-.3,xinglin:-.2,xiaoxiang:-1.2}[s.id]
+  const wp={yuelu:s.z<ORIGINS.yuelu[2]?18.6:8.87,lunan:-.51,xiaoxiang:-1.1}[s.id]
   const close=wp!=null&&Math.abs(s.y-wp)<2.45
   if(rain||close)sun.reflect(rain?s.y:wp,q,zone)
   else sun.U.reflecting.value=0
@@ -548,4 +555,4 @@ canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();save();showErr
 if(locationForQA())window.verify={s,sky,links,rush,stroll,trace,keys,command,act,crowd,camera,hero,hands,renderer,controls,pass,draw,travel,leave,ride,enter,inside:()=>indoor,zone:()=>zone,ready:()=>!busy,gta,gtaTraffic,gtaLaw,gtaStory,gtaLife,gtaHud}
 function locationForQA(){return new URLSearchParams(window.location.search).has('verify')}
 const first=campuses.find(c=>c.id===saved.id)||campuses[0]
-travel(first,first.places[saved.index]?saved.index:0).then(()=>requestAnimationFrame(frame))
+initWorld(first,first.places[saved.index]?saved.index:0).then(()=>requestAnimationFrame(frame))

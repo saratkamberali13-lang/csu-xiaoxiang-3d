@@ -98,7 +98,7 @@ function weatherMaterial(uniforms){
    vec3 R=reflect(V,n);
    vec3 refl=horizonAt(normalize(vec3(R.x,max(.0,R.y),R.z)));
    outgoingLight+=night*vec3(.017,.023,.041)*b*2.7; if(track>.02){
-    vec2 field=abs(posW.xz+vec2(641.92,398.48));
+    vec2 field=abs(posW.xz-vec2(-148.92,740.52));
     float amt=1.-smoothstep(60.,97.,length(vec2(field.x,max(field.y-42.,0.))));
     outgoingLight+=track*amt*b*vec3(.46,.57,.67)*(.46+.58*up);
    }

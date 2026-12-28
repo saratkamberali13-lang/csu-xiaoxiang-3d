@@ -1,10 +1,11 @@
-// 03-physics-ai: 三校区真实物理闭环车流（IDM 防追尾、无空刷、无骤掉头）+ 车/人碰撞动量反馈
+// 03-physics-ai: 三校区统一大世界闭环车流（三校区同时运转 + 跨校干道车流 + 距离视距裁剪 + 真实物理碰撞动量）
 import * as T from 'three';
+import { ORIGINS } from './places.js';
 
 const CAR_COLORS = [0xe2e8f0, 0x3b82f6, 0x10b981, 0xf59e0b, 0x64748b, 0xef4444];
 
-// 按三大核心校区真实地标围合形成的闭环车行环线（坐标来源于 places-3campus.js 主干道）
-const CAMPUS_LOOPS = {
+// 各校区内部闭环主干道（本地坐标自动平移到统一世界坐标）
+const RAW_CAMPUS_LOOPS = {
   yuelu: [
     [280, 680], [260, 405], [220, 200], [255, 16], [52, -120],
     [15, 28], [130, 210], [235, 420],
@@ -18,6 +19,18 @@ const CAMPUS_LOOPS = {
     [12, 330], [-165, 60], [38, -220],
   ],
 };
+
+// 跨校市政主干道往返巡游车流（世界坐标，麓山南路与清水路/后湖校外路线）
+const INTERCAMPUS_LOOPS = [
+  [
+    [-355, -438], [-262, -456], [-165, -481], [-36, -543], [36, -569],
+    [-36, -540], [-165, -478], [-262, -453],
+  ],
+  [
+    [18, 406], [102, 498], [238, 608], [398, 724], [485, 848],
+    [488, 844], [395, 720], [235, 604], [99, 494],
+  ],
+];
 
 function buildCarMesh(colorHex) {
   const g = new T.Group();
@@ -57,44 +70,39 @@ function buildCarMesh(colorHex) {
   return g;
 }
 
+function sampleLoop(pts) {
+  const dense = [];
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const steps = Math.max(4, Math.ceil(segLen / 18));
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps;
+      dense.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+  }
+  return dense;
+}
+
 export function createGtaTraffic(scene, s, { onCollision }) {
   const group = new T.Group();
   scene.add(group);
   let cars = [];
-  let activeCampus = '';
+  let ready = false;
   let pedHitCooldown = 0;
   let carHitCooldown = 0;
 
-  function sampleLoop(pts) {
-    const dense = [];
-    const n = pts.length;
-    for (let i = 0; i < n; i++) {
-      const a = pts[i];
-      const b = pts[(i + 1) % n];
-      const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const steps = Math.max(4, Math.ceil(segLen / 18));
-      for (let k = 0; k < steps; k++) {
-        const t = k / steps;
-        dense.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-      }
-    }
-    return dense;
-  }
-
-  function reset(campusId, zone) {
-    for (const c of cars) group.remove(c.mesh);
-    cars = [];
-    activeCampus = campusId;
-    const rawLoop = CAMPUS_LOOPS[campusId];
-    if (!rawLoop || !zone) return;
-    const path = sampleLoop(rawLoop);
-    const count = 6;
+  function spawnLoop(worldPts, count, zone, colorOffset, baseSpeed) {
+    const path = sampleLoop(worldPts);
     for (let i = 0; i < count; i++) {
       const idx = Math.floor((i / count) * path.length);
       const [px, pz] = path[idx];
       const [nx, nz] = path[(idx + 1) % path.length];
-      const mesh = buildCarMesh(CAR_COLORS[i % CAR_COLORS.length]);
-      const py = zone.ground(px, pz);
+      const mesh = buildCarMesh(CAR_COLORS[(i + colorOffset) % CAR_COLORS.length]);
+      const gy = zone.ground(px, pz);
+      const py = gy > -100 ? gy : 0;
       const yaw = Math.atan2(nx - px, nz - pz);
       mesh.position.set(px, py, pz);
       mesh.rotation.y = yaw;
@@ -108,23 +116,49 @@ export function createGtaTraffic(scene, s, { onCollision }) {
         y: py,
         z: pz,
         yaw,
-        maxSpeed: 8.6 + (i % 3) * 0.9, // ~31~37 km/h 真实校内慢行车流
+        maxSpeed: baseSpeed + (i % 3) * 0.9,
         speed: 5.5,
       });
     }
   }
 
+  function init(zone) {
+    for (const c of cars) group.remove(c.mesh);
+    cars = [];
+    if (!zone) return;
+    let offset = 0;
+    for (const [cid, rawLoop] of Object.entries(RAW_CAMPUS_LOOPS)) {
+      const [ox, , oz] = ORIGINS[cid];
+      const worldPts = rawLoop.map(([x, z]) => [x + ox, z + oz]);
+      spawnLoop(worldPts, 6, zone, offset, 8.6);
+      offset += 2;
+    }
+    for (const worldPts of INTERCAMPUS_LOOPS) {
+      spawnLoop(worldPts, 2, zone, offset, 10.2);
+      offset += 1;
+    }
+    ready = true;
+  }
+
+  function reset(campusId, zone) {
+    if (!ready && zone) init(zone);
+  }
+
   function update(dt, zone, indoor, crowd) {
     group.visible = !indoor && !s.sky;
     if (indoor || s.sky || !zone || dt <= 0) return;
-    if (s.id !== activeCampus) reset(s.id, zone);
+    if (!ready) init(zone);
 
     pedHitCooldown = Math.max(0, pedHitCooldown - dt);
     carHitCooldown = Math.max(0, carHitCooldown - dt);
 
-    // 1. 闭环车流 IDM 跟车 + 主动礼让玩家与行人
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
+      const dPlayer = Math.hypot(c.x - s.x, c.z - s.z);
+      // 距离玩家 420m 以外的车辆隐藏并低频跳过物理计算，保证三校区同屏 60 FPS
+      c.mesh.visible = dPlayer < 420;
+      if (dPlayer > 520) continue;
+
       const a = c.path[c.idx];
       const b = c.path[(c.idx + 1) % c.path.length];
       const dx = b[0] - a[0];
@@ -133,7 +167,6 @@ export function createGtaTraffic(scene, s, { onCollision }) {
       const dirX = dx / segLen;
       const dirZ = dz / segLen;
 
-      // 前方障碍检测（前车或玩家）
       let targetSpeed = c.maxSpeed;
       for (let j = 0; j < cars.length; j++) {
         if (i === j) continue;
@@ -146,7 +179,6 @@ export function createGtaTraffic(scene, s, { onCollision }) {
           targetSpeed = Math.min(targetSpeed, ahead < 6.5 ? 0 : c.maxSpeed * ((ahead - 6.5) / 6.5));
         }
       }
-      // 礼让前方玩家
       const prx = s.x - c.x;
       const prz = s.z - c.z;
       const pAhead = prx * dirX + prz * dirZ;
@@ -168,14 +200,13 @@ export function createGtaTraffic(scene, s, { onCollision }) {
       c.x = pa[0] + (pb[0] - pa[0]) * c.t;
       c.z = pa[1] + (pb[1] - pa[1]) * c.t;
       const gy = zone.ground(c.x, c.z);
-      c.y += (gy - c.y) * Math.min(1, dt * 10);
+      if (gy > -100) c.y += (gy - c.y) * Math.min(1, dt * 10);
       const wantYaw = Math.atan2(pb[0] - pa[0], pb[1] - pa[1]);
       const diff = Math.atan2(Math.sin(wantYaw - c.yaw), Math.cos(wantYaw - c.yaw));
       c.yaw += diff * Math.min(1, dt * 6);
       c.mesh.position.set(c.x, c.y, c.z);
       c.mesh.rotation.y = c.yaw;
 
-      // 玩家与汽车真实碰撞动量推开
       const cdx = s.x - c.x;
       const cdz = s.z - c.z;
       const cd = Math.hypot(cdx, cdz);
@@ -193,7 +224,6 @@ export function createGtaTraffic(scene, s, { onCollision }) {
       }
     }
 
-    // 2. 玩家与校园行人真实物理碰撞（杜绝车穿人！）
     if (crowd?.list && (s.ride || s.speed > 2.8)) {
       for (const p of crowd.list) {
         if (!p.active) continue;
@@ -223,5 +253,5 @@ export function createGtaTraffic(scene, s, { onCollision }) {
     }
   }
 
-  return { reset, update, group };
+  return { init, reset, update, group };
 }

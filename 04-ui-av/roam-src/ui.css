@@ -24,7 +24,7 @@
 .r-campus{display:flex;align-items:center;gap:9px;font-size:clamp(12px,.84vw,18px);letter-spacing:.115em;font-weight:500;opacity:.94}
 .r-campus i,.r-hint i{height:3px;width:3px;border-radius:100%;background:currentColor;box-shadow:0 1px 2px #0218298a}
 #roam-ui .r-place h1{font-size:clamp(27px,2.32vw,52px);font-weight:700;letter-spacing:.055em;line-height:1.22;margin-top:2px;overflow:hidden;max-width:40vw;white-space:nowrap;text-overflow:ellipsis}
-.r-objective{display:flex;gap:8px;align-items:center;position:absolute;top:calc(var(--inset) + clamp(64px,5vw,108px));left:var(--edge);font-size:clamp(12px,.88vw,17px);color:#f0f7fb;max-width:48vw}
+.r-objective{display:flex;gap:8px;align-items:center;position:absolute;top:calc(var(--inset) + clamp(102px,7.2vw,126px));left:var(--edge);font-size:clamp(12px,.88vw,17px);color:#f0f7fb;max-width:48vw}
 .r-objective svg{color:var(--mint);filter:drop-shadow(0 1px 2px #06222bca)}
 .r-toolbar{display:flex;position:absolute;top:var(--inset);right:var(--edge);gap:8px;--button:clamp(38px,2.65vw,53px)}
 #roam-ui .r-square,.r-bar,.r-prompt,.r-mark,.r-combat,.r-toast{background:var(--glass);border:1px solid var(--hair);box-shadow:var(--small-shadow);border-radius:10px}
@@ -222,7 +222,12 @@
 .r-map-world{background-color:#0c202b;background-image:linear-gradient(#83c7bf0d 1px,transparent 1px),linear-gradient(90deg,#83c7bf0d 1px,transparent 1px);background-size:40px 40px;position:relative;isolation:isolate;overflow:hidden;cursor:grab;touch-action:none}
 .r-map-world.r-moving{cursor:grabbing}
 .r-layer,.r-player,.r-markers{position:absolute;left:0;top:0;pointer-events:none}
-.r-layer img{display:block}
+.r-layer{inset:0}
+.r-layer img.r-campus-tile{position:absolute;left:0;top:0;display:block;mix-blend-mode:lighten;opacity:.96}
+.r-routes-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+.r-map-legend{position:absolute;left:21px;bottom:48px;z-index:4;display:flex;gap:10px;background:#071926d4;border:1px solid #83f6d92e;padding:5px 10px;border-radius:7px;font-size:11.5px;color:#dff6f1;pointer-events:none}
+.r-map-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.r-map-legend i{display:inline-block;width:12px;height:3px;border-radius:2px}
 .r-markers{z-index:2}
 #roam-ui .r-point{position:absolute;left:-13px;top:-13px;width:26px;height:26px;border-radius:50%}
 #roam-ui .r-point i{position:absolute;display:grid;place-items:center;font:600 12px/1 var(--mono);background:#0e263a;border:1.5px solid #e3f6fe;color:#fff;width:26px;height:26px;border-radius:50%;box-shadow:0 2px 7px #03111c9c;transition:background-color .16s}

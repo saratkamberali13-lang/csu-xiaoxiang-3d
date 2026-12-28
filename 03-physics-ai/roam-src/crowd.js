@@ -1,5 +1,7 @@
 import * as T from 'three'
 import {makeHuman,makeBike} from './actors.js'
+import {ORIGINS} from './places.js'
+const [XX_OX,,XX_OZ]=ORIGINS.xiaoxiang
 const sin=Math.sin,cos=Math.cos,pi=Math.PI
 export const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const names=['陈同学','小宇','杜学姐','周同学','阿梧','叶子','蒋学长','林老师','小齐','白同学','阿祺','姚同学','夏学姐','顾同学','季同学','彭同学','邵同学','罗同学']
@@ -10,7 +12,7 @@ export function people(scene){
   group.add(mesh)
   return {mesh,x:0,y:0,z:0,yaw:0,active:false,owner:null}
  })
- const westStairs=(s,x,z)=>s.id==='xiaoxiang'&&x>=202.58&&x<=219.1&&z< -26.65&&z> -59.98
+ const westStairs=(s,x,z)=>x>=202.58+XX_OX&&x<=219.1+XX_OX&&z< -26.65+XX_OZ&&z> -59.98+XX_OZ
  const list=Array.from({length:18},(_,i)=>{
   const mesh=makeHuman(i+1)
   group.add(mesh)
@@ -24,7 +26,7 @@ export function people(scene){
   const theta=s.yaw+(landmark&&hub?(p.key===0?.66:-.78):(Math.random()>.5?1:-1)*(.45+Math.random()*3.8))
   const gap=far?27+Math.random()*14:landmark&&hub?(p.key===4?2.85:5.6):hub?6.5+Math.random()*12:9+Math.random()*32
   let pos=zone.near(s.x-sin(theta)*gap,s.z-cos(theta)*gap,.35,6)
-  if(pos&&ride&&westStairs(s,pos[0],pos[1]))pos=zone.near(196-p.key*1.8,pos[1],.35,5)
+  if(pos&&ride&&westStairs(s,pos[0],pos[1]))pos=zone.near(196+XX_OX-p.key*1.8,pos[1],.35,5)
   p.active=!!pos
   if(!pos)return
   const [x,z,y]=pos

@@ -1,5 +1,7 @@
-// 湘行 · ROAM  |  A native, offline overlay for the campus renderer.
-// Coordinates on the map are world X,Z. No map provider, fonts or icon CDN required.
+// 湘行 · ROAM  |  A native, offline overlay for the unified 3-campus open world.
+// Coordinates on the map are unified world X,Z across Yuelu, Lunan, and Xiaoxiang.
+import {WORLD_BOUNDS} from './places.js'
+import {ROUTE_SPECS} from './links.js'
 const paths = {
   map: 'M3 5 9 3 15 6 21 4v15l-6 2-6-3-6 2ZM9 3v15m6-12v15',
   nav: 'M20.6 3.4 3 10.7l7.3 3 3 7.3z',
@@ -258,18 +260,24 @@ function settingsPanel(){
     <div class="r-actions">${btn('spawn','传送到当前校区的第一个地标',svg('home',17)+'回到出生点','r-btn')}${btn('help','操作指南',svg('key',18)+'操作指南','r-btn')}</div>`
 }
 function mapPanel(){
-  return `${titlebar('map','校园地图','CAMPUS MAP')}
-    <div class="r-tabs" role="group" aria-label="选择校区"></div>
+  return `${titlebar('map','中南大学三校区全景大地图','UNIFIED 3-CAMPUS MAP')}
+    <div class="r-tabs" role="group" aria-label="视角范围"></div>
     <div class="r-map-layout">
       <div class="r-map-world">
-        <div class="r-layer"><img class="r-campus-map" draggable="false" alt=""></div>
-        <div class="r-player" hidden><i></i></div>
+        <div class="r-layer"></div>
+        <svg class="r-routes-svg" aria-hidden="true"></svg>
+        <div class="r-player"><i></i></div>
         <div class="r-markers"></div>
         <div class="r-compass"><b>N</b><svg width="20" height="24" viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1 2 22l8-6Z" fill="#8ef5db"/><path d="M10 1 18 22l-8-6Z" fill="#e9fffa"/></svg></div>
+        <div class="r-map-legend">
+          <span><i style="background:#38bdf8"></i>麓山南路</span>
+          <span><i style="background:#34d399"></i>校内路线(免盔)</span>
+          <span><i style="background:#fbbf24"></i>清水路/后湖(查盔)</span>
+        </div>
         <div class="r-scale"><b></b><span></span></div>
         <div class="r-map-controls">
           ${btn('locate','回到我的位置',svg('locate',19))}
-          ${btn('fit','校区全览',svg('full',19))}
+          ${btn('fit','三校全景全览',svg('full',19))}
           ${btn('in','放大',svg('plus',20))}
           ${btn('out','缩小',svg('minus',20))}
         </div>
@@ -280,49 +288,83 @@ function mapPanel(){
         <h3>地标<span id="r-sum"></span></h3>
         <div class="r-places"></div>
         <div class="r-destination"><strong></strong><span></span></div>
-        <div class="r-actions">${btn('nav','开始导航',svg('nav',17)+'导航','r-btn')}${btn('teleport','传送到选中地标','传送'+svg('forward',18),'r-btn r-primary')}</div>
+        <div class="r-actions">${btn('nav','开始导航',svg('nav',17)+'导航','r-btn')}${btn('teleport','瞬移直达选中地标','瞬移直达'+svg('forward',18),'r-btn r-primary')}</div>
       </aside>
     </div>`
 }
 
-// Keep text and pin hit areas at screen scale, irrespective of the background zoom.
+// Unified 3-campus topographic big map: all 3 campuses + connecting avenues live on ONE continuous canvas.
 function atlas(root, read, action) {
   const $=sel=>root.querySelector(sel), all=sel=>[...root.querySelectorAll(sel)]
-  const view=$('.r-map-world'), img=$('.r-campus-map'), player=$('.r-player')
-  let zone, selected=-1, pin=[],rows=[],tabs=[], zoom=1, cx=0,cz=0,scale=1,W=1,H=1,drag=null
+  const view=$('.r-map-world'), layer=$('.r-layer'), routeSvg=$('.r-routes-svg'), player=$('.r-player')
   const zones=read().campuses
-  const chunks = z => z.bounds
+  const allList=zones.flatMap(z=>z.places)
+  // 渲染顺序：潇湘底图 -> 岳麓山底图 -> 麓南底图，配合 lighten 无缝融合三张地形图
+  const tileOrder=['xiaoxiang','yuelu','lunan'].map(id=>zones.find(z=>z.id===id)).filter(Boolean)
+  layer.innerHTML=tileOrder.map(z=>`<img class="r-campus-tile" data-cid="${esc(z.id)}" src="data/${encodeURIComponent(z.id)}.png" draggable="false" alt="${esc(z.name)}">`).join('')
+  const tileEls=tileOrder.map(z=>({z,el:layer.querySelector(`[data-cid="${z.id}"]`)}))
+
+  let scope='all', list=allList, selected=-1, pin=[], rows=[], tabs=[], zoom=1, cx=0, cz=0, scale=1, W=1, H=1, drag=null
+  const scopeBounds = () => {
+    if (scope==='all') return WORLD_BOUNDS
+    const z=zones.find(v=>v.id===scope)
+    return z ? z.bounds : WORLD_BOUNDS
+  }
   function screen(x,z) {return [(x-cx)*scale+W/2,(z-cz)*scale+H/2]}
   function pos(el,x,y) {el.style.transform=`translate3d(${Math.round(x)}px,${Math.round(y)}px,0)`}
+  function drawRoutes(s){
+    if (W<=1||H<=1) return
+    const pSel=list[selected]
+    const lines=ROUTE_SPECS.map(r=>{
+      const pts=r.points.map(([x,,z])=>screen(x,z).map(v=>v.toFixed(1)).join(',')).join(' ')
+      const mid=r.points[Math.floor(r.points.length/2)]
+      const [mx,my]=screen(mid[0],mid[2])
+      return `<polyline points="${pts}" fill="none" stroke="${r.color}" stroke-width="${Math.max(2.5,Math.min(6,scale*9))}" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>`
+        + (zoom>=1.6 ? `<text x="${mx.toFixed(1)}" y="${(my-7).toFixed(1)}" fill="${r.color}" font-size="11" font-weight="700" text-anchor="middle" stroke="#061621" stroke-width="3" paint-order="stroke">${esc(r.shortName)}</text>` : '')
+    }).join('')
+    const navLine = pSel ? (() => {
+      const [sx,sy]=screen(s.x,s.z), [tx,ty]=screen(pSel.x,pSel.z)
+      return `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${tx.toFixed(1)}" y2="${ty.toFixed(1)}" stroke="#83f6d9" stroke-width="2" stroke-dasharray="6 5" opacity="0.78"/>`
+    })() : ''
+    const watermarks=zones.map(z=>{
+      const [x0,x1,z0,z1]=z.bounds
+      const [mx,my]=screen((x0+x1)/2,(z0+z1)/2)
+      return `<text x="${mx.toFixed(1)}" y="${my.toFixed(1)}" fill="#d8fff6" fill-opacity="${zoom>2?0.22:0.52}" font-size="${zoom>2?13:15}" font-weight="700" letter-spacing="2" text-anchor="middle" stroke="#061824" stroke-width="4" paint-order="stroke">${esc(z.name)}</text>`
+    }).join('')
+    routeSvg.setAttribute('viewBox',`0 0 ${W} ${H}`)
+    routeSvg.innerHTML=lines+navLine+watermarks
+  }
   function current(){
-    if (!zone) return
-    const s=read(), local=zone.id===s.id
-    hidden(player,!local)
-    hidden($('.r-you'),!local)
-    if(local){
-      pos(player,...screen(s.x,s.z))
-      player.firstElementChild.style.transform=`rotate(${-s.yaw}rad)`
-    }
-    const p=zone.places[selected]
+    const s=read()
+    hidden(player,false)
+    hidden($('.r-you'),false)
+    pos(player,...screen(s.x,s.z))
+    player.firstElementChild.style.transform=`rotate(${-s.yaw}rad)`
+    const p=list[selected]
     if (!p) return
-    label($('.r-destination span'),local?'距你 '+dist(Math.hypot(s.x-p.x,s.z-p.z)):'跨校区')
+    const d=Math.hypot(s.x-p.x,s.z-p.z)
+    label($('.r-destination span'),`${p.campusName} · 距你 ${dist(d)}`)
   }
   function draw(){
-    if(!zone) return
     W=view.clientWidth;H=view.clientHeight
-    const [x0,x1,z0,z1]=chunks(zone)
-    const dx=x1-x0, dz=z1-z0
-    scale=clamp(Math.min((W-64)/dx,(H-66)/dz),.001,500)*zoom
+    const [bx0,bx1,bz0,bz1]=WORLD_BOUNDS
+    const dx=bx1-bx0, dz=bz1-bz0
+    scale=clamp(Math.min((W-56)/dx,(H-56)/dz),.001,500)*zoom
     if (W<=1 || H<=1) return
-    // Allow modest movement beyond an edge so remote landmarks stay selectable.
-    cx=dx*scale<W*.67 ? (x0+x1)/2 : clamp(cx,x0+W*.27/scale,x1-W*.27/scale)
-    cz=dz*scale<H*.67 ? (z0+z1)/2 : clamp(cz,z0+H*.27/scale,z1-H*.27/scale)
-    img.style.width=dx*scale+'px'; img.style.height=dz*scale+'px'
-    pos($('.r-layer'),...screen(x0,z0))
-    // Repel overlapping pin hit areas at low zoom. Leader lines retain their true world positions.
-    const points=zone.places.map(p=>screen(p.x,p.z)), drawAt=points.map(([x,y])=>[x,y])
-    const gap=W>420?36:33, rail=W>425?62:45
-    for (let t=0;t<20;t++){
+    cx=dx*scale<W*.67 ? (bx0+bx1)/2 : clamp(cx,bx0+W*.22/scale,bx1-W*.22/scale)
+    cz=dz*scale<H*.67 ? (bz0+bz1)/2 : clamp(cz,bz0+H*.22/scale,bz1-H*.22/scale)
+    // 将三张校区地形底图各自精确定位到其世界坐标位置
+    for(const {z,el} of tileEls){
+      const [x0,x1,z0,z1]=z.bounds
+      const [sx,sy]=screen(x0,z0)
+      el.style.width=((x1-x0)*scale)+'px'
+      el.style.height=((z1-z0)*scale)+'px'
+      pos(el,sx,sy)
+    }
+    drawRoutes(read())
+    const points=list.map(p=>screen(p.x,p.z)), drawAt=points.map(([x,y])=>[x,y])
+    const gap=W>420?30:26, rail=W>425?62:45
+    for (let t=0;t<18;t++){
       let moved=false
       drawAt.forEach((a,i)=>{
         if (zoom===1){
@@ -331,23 +373,23 @@ function atlas(root, read, action) {
           if(a[1]>H-194 && a[0]>W-rail-18) a[0]=W-rail-18
         }
         for(let j=i+1;j<drawAt.length;j++){
-          const b=drawAt[j], dx=a[0]-b[0], dy=a[1]-b[1], d=Math.hypot(dx,dy)
+          const b=drawAt[j], dx2=a[0]-b[0], dy2=a[1]-b[1], d=Math.hypot(dx2,dy2)
           if(d<gap-.01){
-            const n=(gap-d)/2,x=d?n*dx/d:n,y=d?n*dy/d:0
+            const n=(gap-d)/2,x=d?n*dx2/d:n,y=d?n*dy2/d:0
             a[0]+=x;a[1]+=y;b[0]-=x;b[1]-=y;moved=true
           }
         }
       })
       if(!moved)break
     }
-    const intersects=(x,y,w,h,i)=>drawAt.some(([a,b],j)=>i!==j&&a>x-17&&a<x+w+17&&b>y-17&&b<y+h+17)
+    const intersects=(x,y,w,h,i)=>drawAt.some(([a,b],j)=>i!==j&&a>x-15&&a<x+w+15&&b>y-15&&b<y+h+15)
     drawAt.forEach(([x,y],i)=>{
       const b=pin[i], stem=b.querySelector('em'), tag=b.querySelector('span')
       pos(b,x,y)
-      const dx=points[i][0]-x,dy=points[i][1]-y,d=Math.hypot(dx,dy)
+      const dx2=points[i][0]-x,dy2=points[i][1]-y,d=Math.hypot(dx2,dy2)
       hidden(stem,d<11)
-      if(d>=11)stem.style.transform=`rotate(${Math.atan2(dy,dx)}rad) scaleX(${d})`
-      const w=zone.places[i].name.length*14+28,h=30, tx=clamp(x-w/2,5,Math.max(5,W-w-5))
+      if(d>=11)stem.style.transform=`rotate(${Math.atan2(dy2,dx2)}rad) scaleX(${d})`
+      const w=list[i].name.length*14+28,h=30, tx=clamp(x-w/2,5,Math.max(5,W-w-5))
       const anchors=[[tx,y-55],[tx,y+25],[x+25,y-15],[x-w-25,y-15]]
       const [px,py]=anchors.find(([a,v])=>v>2&&v+h<H-2&&a>2&&a+w<W-2&&!intersects(a,v,w,h,i)&&!(a+w>W-rail&&v>H-185))||anchors[y<60?1:0]
       tag.style.left=px-x+13+w/2+'px'
@@ -357,54 +399,59 @@ function atlas(root, read, action) {
     const step=[1,2,5,10,20,25,50,100,200,250,500,1000,2000].filter(n=>n*scale<Math.min(110,W*.25)).pop()||1
     $('.r-scale b').style.width=step*scale+'px'
     label($('.r-scale span'),dist(step))
-    $('button[data-cmd="in"]').disabled=zoom>=6
+    $('button[data-cmd="in"]').disabled=zoom>=10
     $('button[data-cmd="out"]').disabled=zoom<=1
   }
   function level(f,x=W/2,y=H/2){
-    const next=clamp(zoom*f,1,6), r=next/zoom
+    const next=clamp(zoom*f,1,10), r=next/zoom
     cx+=(x-W/2)/scale*(1-1/r);cz+=(y-H/2)/scale*(1-1/r)
     zoom=next
-    if(zoom<=1)fit(); else draw()
+    if(zoom<=1)fit('all'); else draw()
   }
-  function fit(){
-    const [x0,x1,z0,z1]=chunks(zone)
-    cx=(x0+x1)/2;cz=(z0+z1)/2;zoom=1;draw()
+  function fit(targetScope=scope){
+    W=view.clientWidth||800;H=view.clientHeight||600
+    const [bx0,bx1,bz0,bz1]=WORLD_BOUNDS
+    const baseScale=Math.min((W-56)/(bx1-bx0),(H-56)/(bz1-bz0))
+    const b=targetScope==='all'?WORLD_BOUNDS:(zones.find(v=>v.id===targetScope)?.bounds||WORLD_BOUNDS)
+    cx=(b[0]+b[1])/2;cz=(b[2]+b[3])/2
+    if(targetScope==='all'){zoom=1}
+    else{
+      const wantScale=Math.min((W-80)/(b[1]-b[0]),(H-80)/(b[3]-b[2]))
+      zoom=clamp(wantScale/Math.max(1e-4,baseScale),1,8)
+    }
+    draw()
   }
   function select(i,pan=false){
     selected=i
-    const p=zone.places[i]
+    const p=list[i]
     if(!p) return
     pin.forEach((m,n)=>choice(m,n===i))
     rows.forEach((m,n)=>choice(m,n===i))
     label($('.r-destination strong'),p.name)
-    const list=$('.r-places'),row=rows[i]
-    if (row.offsetTop<list.scrollTop || row.offsetTop+row.offsetHeight>list.scrollTop+list.clientHeight) {
-      list.scrollTop=row.offsetTop-list.clientHeight/2+row.offsetHeight/2
+    const listEl=$('.r-places'),row=rows[i]
+    if (row && (row.offsetTop<listEl.scrollTop || row.offsetTop+row.offsetHeight>listEl.scrollTop+listEl.clientHeight)) {
+      listEl.scrollTop=row.offsetTop-listEl.clientHeight/2+row.offsetHeight/2
     }
-    if(pan && zoom>1){
+    if(pan && zoom>1.15){
       cx=p.x;cz=p.z
     }
     draw()
   }
-  function campus(k){
+  function setScope(k){
     const s=read()
-    const i=zones.findIndex(v=>v.id===k)
-    zone=zones[Math.max(0,i)]
-    const local=zone.id===s.id
-    tabs.forEach((tab,j)=>choice(tab,j===i))
-    img.alt=zone.name+'地形与建筑'
-    img.src=`data/${encodeURIComponent(zone.id)}.png`
-    const list=zone.places||[]
+    scope=k
+    list=k==='all'?allList:(zones.find(v=>v.id===k)?.places||allList)
+    tabs.forEach(tab=>choice(tab,tab.dataset.scope===k))
     label($('#r-sum'),`已收集 ${list.filter(p=>p.collected).length} / ${list.length}`)
     $('.r-places').innerHTML=list.map((p,i)=>btn('dest'+i,p.name,
-       svg(kind(p),17)+`<span>${esc(p.name)}</span>${facility(p)}`+(p.collected?svg('ok',16):`<small>${pad(i+1)}</small>`),'r-row'+(p.collected?' r-done':''))).join('')
+       svg(kind(p),17)+`<span>${esc(p.name)}</span>${k==='all'?'<em>'+esc(p.campusName.replace('校区',''))+'</em>':facility(p)}`+(p.collected?svg('ok',16):`<small>${pad(i+1)}</small>`),'r-row'+(p.collected?' r-done':''))).join('')
     $('.r-markers').innerHTML=list.map((p,i)=>btn('dest'+i,p.name,
-       `<em></em><i>${p.collected?svg('tick',15):pad(i+1)}</i><span>${esc(p.name)}</span>`,'r-point'+(p.collected?' r-done':''))).join('')
+       `<em></em><i>${p.collected?svg('tick',15):pad(i+1)}</i><span>${esc(p.campusName.replace('校区',''))} · ${esc(p.name)}</span>`,'r-point'+(p.collected?' r-done':''))).join('')
     rows=all('.r-row');pin=all('.r-point')
     selected=-1
-    fit()
+    fit(k)
     let best=0,d=Infinity
-    if(local) list.forEach((p,i)=>{
+    list.forEach((p,i)=>{
       const distance=Math.hypot(p.x-s.x,p.z-s.z)
       if(distance<d){best=i;d=distance}
     })
@@ -412,20 +459,27 @@ function atlas(root, read, action) {
   }
   function onCommand(cmd) {
     const s=read()
-    if(cmd.startsWith('zone'))campus(zones[+cmd.slice(4)].id)
+    if(cmd==='zone_all')setScope('all')
+    if(cmd.startsWith('zone_id_'))setScope(cmd.slice(8))
     if(cmd.startsWith('dest'))select(+cmd.slice(4),true)
     if(cmd==='in')level(1.45)
     if(cmd==='out')level(1/1.45)
-    if(cmd==='fit')fit()
+    if(cmd==='fit')fit('all')
     if(cmd==='locate'){
-      if(zone.id!==s.id)campus(s.id)
-      zoom=2.5;cx=s.x;cz=s.z;draw()
+      zoom=3.2;cx=s.x;cz=s.z;draw()
     }
-    if((cmd==='teleport'||cmd==='nav') && selected>=0)action(cmd,{campus:zone.id,index:selected})
+    if((cmd==='teleport'||cmd==='nav') && selected>=0){
+      const p=list[selected]
+      if(p)action(cmd,{campus:p.campusId,index:p.localIndex})
+    }
   }
-  $('.r-tabs').innerHTML=zones.map((c,i)=>btn('zone'+i,c.name,`${c.id===read().id?'<i></i>':''}<span>${esc(c.name)}</span>`)).join('')
+  const sNow=read()
+  $('.r-tabs').innerHTML=[
+    `<button type="button" data-cmd="zone_all" data-scope="all" aria-label="三校全景"><span>三校全景（大地图）</span></button>`,
+    ...zones.map(c=>`<button type="button" data-cmd="zone_id_${esc(c.id)}" data-scope="${esc(c.id)}" aria-label="${esc(c.name)}">${c.id===sNow.id?'<i></i>':''}<span>${esc(c.name)}</span></button>`)
+  ].join('')
   tabs=all('.r-tabs button')
-  campus(read().id)
+  setScope('all')
   view.addEventListener('wheel',e=>{
     e.preventDefault();e.stopPropagation()
     const a=view.getBoundingClientRect()

@@ -3,6 +3,7 @@ import {buildings} from './sky-data.js'
 import {notes,kind,guide} from './sky-notes.js'
 import {style} from './sky-style.js'
 import {roomNames} from './life.js'
+import {ORIGINS} from './places.js'
 
 const icons={
  air:'M22 2 13 22 10 14 2 11Z M10 14 22 2',
@@ -31,24 +32,25 @@ const markups={
  '数学与统计学院':'数统院 数学学院','物理学院':'物理与电子学院 物院','建筑与艺术学院':'建艺院 建筑学院','A 座':'教学楼A座','B 座':'教学楼B座','C 座':'教学楼C座','D 座':'教学楼D座'
 }
 const plans={
- yuelu:[-45,32,670],xiaoxiang:[-30,-271,843],lunan:[20,-21,500],
- kaifu:[-5,95,348],tianxin:[0,0,476],xinglin:[0,0,262]
+ yuelu:[-45+ORIGINS.yuelu[0],32+ORIGINS.yuelu[2],670],
+ xiaoxiang:[-30+ORIGINS.xiaoxiang[0],-271+ORIGINS.xiaoxiang[2],843],
+ lunan:[20, -21, 500]
 }
-// A coarse roof/terrain envelope for free flight. The pedestrian grid alone
-// has no heights inside buildings, on hills outside campus or over water.
+// A coarse roof/terrain envelope for free flight across the unified 3-campus world.
 const envelopes=new WeakMap()
 function envelope(world){
  if(envelopes.has(world))return envelopes.get(world)
- const [a,b,c,d]=world.H.bounds,step=10,bx=a-215,bz=c-215
+ const [a,b,c,d]=world.H.bounds,step=14,bx=a-215,bz=c-215
  const w=Math.ceil((b-bx+215)/step),h=Math.ceil((d-bz+215)/step)
  const heights=new Float32Array(w*h)
- for(const {tier,mesh} of world.tiles){
+ for(const {tier,mesh,cid} of world.tiles){
   if(tier!==0)continue
+  const [ox,oy,oz]=ORIGINS[cid]||[0,0,0]
   const pts=mesh.geometry.attributes.position.array
   for(let j=0;j<pts.length;j+=3){
-   const height=pts[j+1]
+   const height=pts[j+1]+oy
    if(height<7)continue
-   const x=round((pts[j]-bx)/step),z=round((pts[j+2]-bz)/step)
+   const x=round((pts[j]+ox-bx)/step),z=round((pts[j+2]+oz-bz)/step)
    if(x<0||z<0||x>=w||z>=h)continue
    const k=x+z*w
    if(heights[k]<height)heights[k]=height
@@ -136,26 +138,32 @@ export function makeSky({s,camera,scene,canvas,keys,zone,command,land:onLand}){
  switchButton(false)
  function reindex(){
   labels.replaceChildren()
-  const hubs=s.campuses.find(c=>c.id===s.id).places
-  sites=buildings[s.id].map(([name,x,z,top,w,d],id)=>{
-   const note=notes[s.id][name]
-   const hub=hubs.find(p=>norm(name)===norm(p.name)||markups[name]?.split(' ').some(alias=>norm(alias)===norm(p.name)))
-   const base=zone().near(x,z,.44,28)?.[2]||0
-   const box=new T.Box3(new T.Vector3(x-w*.45,min(base,top-1),z-d*.45),new T.Vector3(x+w*.45,top,z+d*.45))
-   // Spotlight landmarks first, then other named buildings and finally anonymous auxiliaries.
-   const rank=hub?0:note?1:/^校舍 ·|^院区楼群|^院落附楼|附房|新宿舍|升华公寓|村|\d栋/.test(name)?3:2
-   const btn=document.createElement('button')
-   btn.dataset.site=id;btn.type='button';btn.title='飞向'+name;btn.hidden=true;btn.setAttribute('aria-label',name)
-   const label=name.length>13?name.slice(0,12)+'…':name
-   btn.innerHTML=(rank<2?'<i></i>':'')+label
-   labels.append(btn)
-   const p={id,name,x,z,top,w,d,hub,room:roomNames[hub?.type],base,rank,note,box,btn,wide:[...label].reduce((a,c)=>a+(c.charCodeAt(0)>255?1:.58),0)}
-   p.category=kind(p);return p
-  })
+  sites=[]
+  let seq=0
+  for(const c of s.campuses){
+   const cid=c.id,[ox,oy,oz]=ORIGINS[cid]||[0,0,0]
+   const hubs=c.places
+   const rawList=buildings[cid]||[]
+   for(const [name,lx,lz,ltop,w,d] of rawList){
+    const x=lx+ox,z=lz+oz,top=ltop+oy
+    const note=notes[cid]?.[name]
+    const hub=hubs.find(p=>norm(name)===norm(p.name)||markups[name]?.split(' ').some(alias=>norm(alias)===norm(p.name)))
+    const base=zone().ground(x,z)>-100?zone().ground(x,z):oy
+    const box=new T.Box3(new T.Vector3(x-w*.45,min(base,top-1),z-d*.45),new T.Vector3(x+w*.45,top,z+d*.45))
+    const rank=hub?0:note?1:/^校舍 ·|^院区楼群|^院落附楼|附房|新宿舍|升华公寓|村|\d栋/.test(name)?3:2
+    const btn=document.createElement('button')
+    btn.dataset.site=seq;btn.type='button';btn.title='飞向 '+c.name+' · '+name;btn.hidden=true;btn.setAttribute('aria-label',name)
+    const label=name.length>13?name.slice(0,12)+'…':name
+    btn.innerHTML=(rank<2?'<i></i>':'')+label
+    labels.append(btn)
+    const p={id:seq++,cid,campusName:c.name,name,x,z,top,w,d,hub,room:roomNames[hub?.type],base,rank,note,box,btn,wide:[...label].reduce((a,ch)=>a+(ch.charCodeAt(0)>255?1:.58),0)}
+    p.category=kind(p);sites.push(p)
+   }
+  }
   sites.sort((a,b)=>a.rank-b.rank||a.name.localeCompare(b.name,'zh-CN',{numeric:true}))
   sites.forEach((p,id)=>{p.id=id;p.btn.dataset.site=id})
-  el('.sky-name strong').textContent=s.campus
-  el('.sky-list h2').textContent='建筑与景观 · '+sites.length
+  el('.sky-name strong').textContent='中南三校大世界'
+  el('.sky-list h2').textContent='三校区建筑与景观 · '+sites.length
   filter.textContent='可进入 '+sites.filter(p=>p.room).length
   filter.setAttribute('aria-pressed','false')
  }
@@ -181,13 +189,13 @@ export function makeSky({s,camera,scene,canvas,keys,zone,command,land:onLand}){
  }
  function choose(p){
   active=p;menu(false);stopOrbit()
-  el('.sky-card small').textContent=s.campus+'　/　'+p.category
+  el('.sky-card small').textContent=(p.campusName||s.campus)+'　/　'+p.category
   el('.sky-card h2').textContent=p.name;el('.sky-card p').textContent=guide(p,sites)
   room.hidden=!p.room
   room.querySelector('span').textContent=p.room?'进入'+p.room:''
   card.hidden=false
   if(!matchMedia('(prefers-reduced-motion:reduce)').matches)card.animate([{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'none'}],{duration:215,easing:'ease-out'})
-  const yaw=(s.id!=='xiaoxiang'&&p.name==='图书馆'?Math.PI+.28:s.id==='xinglin'&&p.name==='孝骞楼'?Math.PI:look[p.name])??.38
+  const yaw=(p.cid!=='xiaoxiang'&&p.name==='图书馆'?Math.PI+.28:look[p.name])??.38
   moveTo(viewFor(p,yaw))
  }
  function viewFor(p,yaw,radius,height){
@@ -209,7 +217,7 @@ export function makeSky({s,camera,scene,canvas,keys,zone,command,land:onLand}){
   const xs=sites.map(p=>p.x),zs=sites.map(p=>p.z)
   const x=(min(...xs)+max(...xs))*.5,z=(min(...zs)+max(...zs))*.5
   const span=max((max(...xs)-min(...xs))/(.91*camera.aspect),(max(...zs)-min(...zs))/.74)
-  const y=min(2280,span+54)
+  const y=min(3600,span+80)
   moveTo({x,y,z:z+.006*y,yaw:0,pitch:-1.546})
  }
  function tags(){
@@ -222,8 +230,8 @@ export function makeSky({s,camera,scene,canvas,keys,zone,command,land:onLand}){
   if(s.sky||!zone())return
   prior={x:s.x,y:s.y,z:s.z,yaw:s.yaw,pitch:s.pitch,place:s.place,nearest:s.nearest,nav:s.nav,flashlight:s.flashlight,
    near:camera.near,far:camera.far,fov:camera.fov}
-  camera.near=.62;camera.far=4480;camera.fov=56
-  skybox?.scale.setScalar(3.46)
+  camera.near=.62;camera.far=6800;camera.fov=56
+  skybox?.scale.setScalar(4.8)
   backdrop()
   const alert=hud.parentElement.querySelector('.r-toast')
   if(alert)alert.hidden=true
@@ -249,7 +257,8 @@ export function makeSky({s,camera,scene,canvas,keys,zone,command,land:onLand}){
   skybox?.scale.setScalar(1)
   if(apron)apron.visible=false
   Object.assign(s,pose,{sky:false})
-  if(zone()?.park)zone().park.group.userData.sky=0
+  if(zone()?.setSkyLOD)zone().setSkyLOD(0)
+  else if(zone()?.park)zone().park.group.userData.sky=0
   canvas.style.cursor=''
  }
  function floor(x,z){
@@ -333,13 +342,15 @@ export function makeSky({s,camera,scene,canvas,keys,zone,command,land:onLand}){
     zoom-=dz
     s.yaw=wrap(s.yaw)
    }
-   s.x=clamp(s.x,xmin-180,xmax+180);s.z=clamp(s.z,zmin-180,zmax+180)
-   s.y=clamp(s.y,floor(s.x,s.z),2280)
+   s.x=clamp(s.x,xmin-240,xmax+240);s.z=clamp(s.z,zmin-240,zmax+240)
+   s.y=clamp(s.y,floor(s.x,s.z),3600)
    s.pitch=clamp(s.pitch,-1.549,-.045)
   }
   camera.position.set(s.x,s.y,s.z);camera.rotation.set(s.pitch,s.yaw,0,'YXZ')
   camera.updateProjectionMatrix();camera.updateMatrixWorld()
-  zone().park.group.userData.sky=clamp(round(s.y/25)*25,24,168)
+  const skyLod=clamp(round(s.y/25)*25,24,168)
+  if(zone()?.setSkyLOD)zone().setSkyLOD(skyLod)
+  else zone().park.group.userData.sky=skyLod
   if(!s.panel&&!hidden)layout()
  }
  function layout(){
@@ -382,7 +393,7 @@ export function makeSky({s,camera,scene,canvas,keys,zone,command,land:onLand}){
   const world=zone(),elevation=s.y
   if(scene.fog)scene.fog.density=min(.00278,scene.fog.density*.75)/(1+elevation*.0054)
   const quality=[.73,1,1.16][q]
-  const reach=max(440,min(1830,(362+elevation*1.74)*quality))
+  const reach=max(620,min(3400,(480+elevation*2.1)*quality))
   const lead=min(.48*reach,max(0,(elevation-14)*cos(s.pitch)))
   const x=s.x-sin(s.yaw)*lead,z=s.z-cos(s.yaw)*lead
   for(const tile of world.tiles){
