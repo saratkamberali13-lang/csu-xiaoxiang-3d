@@ -236,3 +236,22 @@ test('the unpatched game entry still drives wheel spin and steering',()=>{
  const spin=sample.road.clone().invert().multiply(bike.children[2].quaternion)
  near(new T.Euler().setFromQuaternion(spin).x,.06/TYRE_RADIUS)
 })
+
+test('first-person speed stays visible beneath the desktop dismount prompt',()=>{
+ const hands=makeHands()
+ for(const [width,height] of [[1280,720],[1366,768],[1920,1080]]){
+  for(const speed of [0,6.94,12.5,14.2]){
+   const fov=66+speed*.68
+   const camera=new T.PerspectiveCamera(fov,width/height,.05,1000)
+   pose(hands,{ride:true,dt:.016,speed,fov})
+   const readout=hands.getObjectByName('速度码 0')
+   const propFit=Math.pow(Math.tan(fov*Math.PI/360)/Math.tan(66*Math.PI/360),.78)
+   const bottom=height-(.045*height+104)
+   for(const y of [-.02,.02]){
+    const projected=at(readout,0,y,0).project(camera)
+    const pixel=(1-projected.y*propFit)*height/2
+    assert.ok(pixel>bottom+4&&pixel<height-8,'digital speed clear at '+width+' x '+height)
+   }
+  }
+ }
+})

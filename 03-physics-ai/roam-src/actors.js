@@ -955,7 +955,7 @@ const poses=[
  [.217,-.153,-.446,.132,.101,-.097,.0,-.056,-.421,.002,0,0],
  [.214,-.167,-.416,.121,-.198,-.03,0,-.116,-.296,.065,0,0],
  [.177,-.144,-.358,.094,-.109,-.049,.017,-.104,-.158,.84,.04,.03],
- [0,-.293,-.622,.092,0,0,0,-.293,-.622,.092,0,0]
+ [0,-.321,-.622,.092,0,0,0,-.321,-.622,.092,0,0]
 ]
 function digit(g,value){
   const lines=[[0,1,1],[1,.5,0],[1,-.5,0],[0,-1,1],[-1,-.5,0],[-1,.5,0],[0,0,1]]
@@ -977,7 +977,8 @@ function accessory(id){
   g.userData.brake=attach(g,part('仪表 · 制动',b=>b.box([0,0,0],[.021,.006,.004],RED,lamp),true),-.074,.043,.086)
   g.userData.boost=attach(g,part('仪表 · 加速',b=>b.box([0,0,0],[.022,.007,.004],TEAL,lamp),true),.063,.043,.086)
   const digits=Array.from({length:10},(_,i)=>surface('速度码 '+i,b=>digit(b,i)))
-  const counters=[-.028,.004].map(x=>attach(g,part('速度码 0',b=>digit(b,0),true),x,.063,.079))
+  // Centre the digits on the tilted panel, below the dismount prompt.
+  const counters=[-.028,.004].map(x=>attach(g,part('速度码 0',b=>digit(b,0),true),x,.046,.087))
   counters.forEach(n=>n.rotation.x=-.37)
   g.userData.kph=value=>{
    counters[0].geometry=digits[Math.floor(value*.1)]
