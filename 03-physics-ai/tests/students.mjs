@@ -248,3 +248,44 @@ test('pooled challenge walkers obey scene-local distance and quality without ext
   assert.ok(!m.getObjectByName('额发与鬓角').visible)
   m.userData.dispose()
 })
+
+// Compare the sock and denim on the actual indexed surfaces in bind space.
+// Include both sides. The fabric must cover the sock well above the heel.
+function crossSection(g){
+  const {position:p,partId:t}=g.attributes
+  const spans=[[],[]]
+  for(let j=0;j<g.index.count;j+=3){
+    const v=[0,1,2].map(k=>g.index.getX(j+k))
+    const part=t.getX(v[0])
+    if(part!==1&&part!==3)continue
+    const [a,b,c]=v.map(k=>[p.getX(k),p.getY(k),p.getZ(k)])
+    if(v.every(k=>p.getY(k)<-.795)||v.every(k=>p.getY(k)>-.68))continue
+    const dx=b[0]-a[0],dy=b[1]-a[1],ux=c[0]-a[0],uy=c[1]-a[1]
+    const det=dx*uy-dy*ux
+    if(Math.abs(det)<1e-8)continue
+    for(let row=0;row<12;row++)for(let col=0;col<26;col++){
+      const x=.049+col*.004-a[0],y=-.79+row*.009-a[1],i=row*26+col
+      const u=(x*uy-y*ux)/det,w=(dx*y-dy*x)/det
+      if(u<0||w<0||u+w>1)continue
+      const depth=a[2]+u*(b[2]-a[2])+w*(c[2]-a[2])
+      const face=spans[part===1?0:1][i]??=[Infinity,-Infinity]
+      face[0]=Math.min(face[0],depth)
+      face[1]=Math.max(face[1],depth)
+    }
+  }
+  return spans
+}
+
+test('trouser cuffs contain the sock geometry above each shoe',()=>{
+  for(const m of models){
+    const [jeans,socks]=crossSection(m.levels[0][0])
+    let probes=0
+    for(const [i,sock] of socks.entries()){
+      if(!sock)continue
+      const denim=jeans[i]
+      assert.ok(denim&&denim[0]<sock[0]&&denim[1]>sock[1],m.name+' exposed sock at sample '+i)
+      probes++
+    }
+    assert.ok(probes>24)
+  }
+})

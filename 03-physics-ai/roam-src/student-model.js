@@ -89,6 +89,14 @@ function unpack(pack){
     uv[i*2]=view.getUint16(start+6,true)
     uv[i*2+1]=view.getUint16(start+8,true)
     const part=surface[i]=data[start+13]
+    // The source sneaker includes a sock mesh. Fit its covered section under
+    // the trouser leg without changing the toe, heel or sole contact point.
+    if(part===3&&position[3*i+1]>-.83){
+      const amount=.47*T.MathUtils.smoothstep(position[3*i+1],-.83,-.792)
+      const leg=Math.sign(position[3*i])*.098
+      position[3*i]+=amount*(leg-position[3*i])
+      position[3*i+2]+=amount*(.011-position[3*i+2])
+    }
     color.set(pack.colors[part],i*3)
     for(let k=0;k<4;k++){
       joints[4*i+k]=(data[start+14+(k>>1)]>>((k%2)*4))&15
