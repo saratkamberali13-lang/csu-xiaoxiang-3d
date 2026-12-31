@@ -40,8 +40,8 @@ test('all distant outfits preserve the bind pose, joint coverage, silhouette and
   assert.ok(triangles(helmet.geometry)<triangles(fullHelmet)*.1)
   checkSilhouette(human,original)
   pose(human,{distance:1,helmet:true})
-  assert.equal(skin.geometry,full)
-  assert.equal(helmet.geometry,fullHelmet)
+  assert.ok(skin.geometry===full)
+  assert.ok(helmet.geometry===fullHelmet)
  }
 })
 
@@ -50,25 +50,25 @@ test('distance changes have hysteresis, respect quality and do not modify other 
   const a=factory(3),b=factory(3)
   const mesh=a.children[0],full=mesh.geometry
   pose(a,{distance:19})
-  assert.equal(mesh.geometry,full)
+  assert.ok(mesh.geometry===full)
   pose(a,{distance:25})
   const coarse=mesh.geometry
   assert.notEqual(coarse,full)
-  assert.equal(b.children[0].geometry,full)
+  assert.ok(b.children[0].geometry===full)
   pose(a,{distance:19})
-  assert.equal(mesh.geometry,coarse)
+  assert.ok(mesh.geometry===coarse)
   pose(a,{distance:15})
-  assert.equal(mesh.geometry,full)
+  assert.ok(mesh.geometry===full)
   pose(a,{distance:15,low:true})
-  assert.equal(mesh.geometry,coarse)
+  assert.ok(mesh.geometry===coarse)
   pose(a,{distance:11,low:true})
-  assert.equal(mesh.geometry,coarse)
+  assert.ok(mesh.geometry===coarse)
   pose(a,{distance:7,low:true})
-  assert.equal(mesh.geometry,full)
+  assert.ok(mesh.geometry===full)
   pose(b,{distance:80})
-  assert.equal(b.children[0].geometry,coarse)
+  assert.ok(b.children[0].geometry===coarse)
   pose(b,{low:true})
-  assert.equal(b.children[0].geometry,full)
+  assert.ok(b.children[0].geometry===full)
  }
 })
 
@@ -81,7 +81,7 @@ test('a distant scooter and its rider keep wheel spin, steering, lean and hand c
  const high=total(),box=new T.Box3().setFromObject(bike,true)
  pose(bike,{distance:50})
  assert.ok(total()<high*.14)
- assert.equal(rear.geometry,front.geometry)
+ assert.ok(rear.geometry===front.geometry)
  checkSilhouette(bike,box)
  const bones=human.children[0].skeleton.bones
  for(const distance of [2,28,25,4,60,1]){
@@ -107,13 +107,13 @@ test('the player, a newly mounted bike and custom patrol uniforms stay detailed'
  for(const actor of [hero,guard]){
   const skin=actor.children[0],original=skin.geometry
   pose(actor,far)
-  assert.equal(skin.geometry,original)
+  assert.ok(skin.geometry===original)
  }
  const bike=makeBike(1),frame=bike.children[0],original=frame.geometry
  pose(bike,far)
- assert.notEqual(frame.geometry,original)
+ assert.ok(frame.geometry!==original)
  pose(bike,{...far,motion:{signedSpeed:6,steer:1,brake:1}})
- assert.equal(frame.geometry,original)
+ assert.ok(frame.geometry===original)
  assert.ok(bike.getObjectByName('制动灯').visible)
 })
 
@@ -123,10 +123,10 @@ test('scooter draw contract stays compatible with the shared event pool',()=>{
  assert.equal(bike.children.length,3)
  for(const [n,index] of [[frame,0],[fork,1],[wheel,2]]){
   assert(n.isMesh)
-  assert.equal(n.geometry,other.children[index].geometry)
+  assert.ok(n.geometry===other.children[index].geometry)
   for(const num of n.geometry.attributes.position.array)assert(Number.isFinite(num))
  }
- assert.equal(wheel.geometry,fork.children[0].geometry)
+ assert.ok(wheel.geometry===fork.children[0].geometry)
  assert.equal(bike.getObjectByName('制动灯').visible,false)
  pose(bike,{dt:.05,speed:8,turn:1,motion:{steer:1,signedSpeed:8,brake:1}})
  assert.equal(bike.getObjectByName('制动灯').visible,true)

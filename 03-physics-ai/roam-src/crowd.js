@@ -1,5 +1,7 @@
 import * as T from 'three'
 import {wheelEffects} from './wheel-effects.js'
+import {passingGlance} from './student-attention.js'
+import {observeStudents} from './student-model.js'
 import {makeHuman,makeBike} from './actors.js'
 import {createCrowdMotion,validHeight} from './crowd-motion.js'
 
@@ -68,13 +70,14 @@ export function people(scene){
     baseSpeed,cruise:baseSpeed,next:1.6+random()*4,think:random()*.32,
     wait:gate&&p.key===0?3.5:gate&&p.key===4?5:together?pair.wait:random()*.85,
     vel:0,turn:0,dodge:0,stumble:0,impulseX:0,impulseZ:0,destination:null,
-    social:false,animDt:0,retry:0})
+    social:false,animDt:0,retry:0,pass:null})
    if(reserved)Object.assign(reserved,{owner:p,active:true,x,y,z,yaw})
    return
   }
   p.retry=.28+random()*.46
  }
  function reset(s,zone){
+  observeStudents(scene,s)
   effects.reset()
   seed=417
   for(const c of s.id)seed=(Math.imul(seed,33)+c.charCodeAt(0))>>>0
@@ -130,7 +133,7 @@ export function people(scene){
   const lost=b.owner
   if(lost){
    const point=sidePoint(b,zone,lost)
-   lost.bike=null;lost.lost=true;lost.wait=4;lost.vel=0
+   lost.bike=null;lost.pass=null;lost.lost=true;lost.wait=4;lost.vel=0
    lost.baseSpeed=lost.cruise=1.24
    if(point)[lost.x,lost.z,lost.y]=point
    lost.angle=lost.yaw=Math.atan2(lost.x-b.x,lost.z-b.z)
@@ -157,7 +160,7 @@ export function people(scene){
     p.mesh.visible=!!r
     if(!r)continue
     p.mesh.position.set(r.x,0,r.z);p.mesh.rotation.y=r.yaw
-    p.mesh.userData.animate({time:time+p.key,dt,sit:r.sit,chat:p.key===0||s.talk===p})
+    p.mesh.userData.animate({time:time+p.key,dt,distance:dist(s,r),low:s.quality==='流畅',sit:r.sit,chat:p.key===0||s.talk===p})
    }
    return
   }
@@ -195,6 +198,7 @@ export function people(scene){
    if(distance>32&&p.animDt<.065&&dt>0)continue
    p.mesh.userData.animate({time:time+p.key*.58,dt:p.animDt,ride,helmet:ride,turn:p.turn,distance,low:s.quality==='流畅',
     speed:p.vel,run:p.vel>2.6,stumble:p.stumble,dodge:p.dodge,
+    attentionYaw:passingGlance(s,p,distance),attentionPitch:Math.atan2(s.y-p.y-.06,Math.max(.4,distance)),
     chat:p.social||s.talk===p||p.lost&&p.wait>0})
    p.animDt=0
   }

@@ -1,5 +1,7 @@
 """Preview the 03 movement interface against a copy of the team build, without editing runtime or 02."""
 import argparse
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shutil
 import subprocess
@@ -58,11 +60,36 @@ def build():
         target.mkdir(exist_ok=True)
         # Copy only team runtime files plus the two compiled outputs, never .git or build caches.
         shutil.copytree(stage/'runtime', target/'runtime', dirs_exist_ok=True)
-        scripts = target/'05-core-qa/scripts'
-        scripts.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(stage/'05-core-qa/scripts/dev_server.py', scripts)
         print('Preview:', target/'runtime', flush=True)
         return target
+
+
+class PreviewHandler(SimpleHTTPRequestHandler):
+    # An idle browser preconnection must never block a second tab or map script.
+    timeout = 30
+
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-store')
+        super().end_headers()
+
+    def log_request(self, code='-', size='-'):
+        pass
+
+    def copyfile(self, source, outputfile):
+        try:
+            super().copyfile(source, outputfile)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            pass  # The tab closed or reloaded partway through a large map.
+
+
+def serve(preview, port):
+    handler = partial(PreviewHandler, directory=str(preview/'runtime'))
+    with ThreadingHTTPServer(('127.0.0.1', port), handler) as server:
+        print(f'http://127.0.0.1:{server.server_port}/', flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
 
 
 def main():
@@ -77,8 +104,7 @@ def main():
         raise SystemExit(test())
     preview = build()
     if not opts.build_only:
-        subprocess.run([sys.executable, '-X', 'utf8', '-u', '05-core-qa/scripts/dev_server.py',
-                        '--port', str(opts.port)], cwd=preview, check=True)
+        serve(preview, opts.port)
 
 
 if __name__ == '__main__':

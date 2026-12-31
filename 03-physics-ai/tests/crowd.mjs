@@ -265,3 +265,46 @@ test('dismount immediately clears the beam and spray before the first aerial fra
  crowd.stop(s,flat)
  assert.ok(!beam.visible&&!spray.visible)
 })
+
+test('oncoming scooters steer to a clear shoulder and pass without a spurious fine',()=>{
+ for(const hz of [20,60,120])for(const offset of [-.55,0,.19])for(const speed of [6.94,11.5]){
+  const s=fixture(),p=crowd.list[0],hits=[]
+  const side=offset>0?1:-1
+  for(const other of crowd.list)other.active=other===p
+  Object.assign(s,{ride:true,velocity:speed})
+  Object.assign(p,{x:offset,z:-16,yaw:Math.PI,angle:Math.PI,course:Math.PI,wait:0,
+    think:6,vel:4,next:9,cruise:4})
+  const h=1/hz
+  let gap=100
+  for(let i=0;i<2*hz;i++){
+   const {x,z}=p
+   s.z-=s.velocity*h
+   gap=Math.min(gap,dist(s,p))
+   crowd.resolveContacts(s,h,flat,info=>hits.push(info))
+   crowd.update(s,h,h*i,flat)
+   assert.ok(Math.hypot(p.x-x,p.z-z)<4.15*h,'bypass must not teleport a rider')
+  }
+  assert.deepEqual(hits,[])
+  assert.equal(s.velocity,speed)
+  assert.ok(gap>1.26)
+  assert.ok(p.x*side>1.25&&p.z>s.z)
+ }
+})
+
+test('oncoming riders choose the open side when a kerb blocks the preferred lane',()=>{
+ const s=fixture(),p=crowd.list[0],hits=[]
+ const zone={ground:x=>x<-.54?-999:0}
+ for(const other of crowd.list)other.active=other===p
+ Object.assign(s,{ride:true,velocity:9})
+ Object.assign(p,{x:0,z:-16,yaw:Math.PI,angle:Math.PI,course:Math.PI,
+  wait:0,think:6,vel:4,next:9,cruise:4})
+ for(let i=0;i<110;i++){
+  s.z-=s.velocity*dt
+  crowd.resolveContacts(s,dt,zone,info=>hits.push(info))
+  crowd.update(s,dt,dt*i,zone)
+  assert.ok(p.x>=-.54)
+ }
+ assert.deepEqual(hits,[])
+ assert.equal(s.velocity,9)
+ assert.ok(p.x>1.25&&p.z>s.z)
+})

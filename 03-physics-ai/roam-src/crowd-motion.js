@@ -69,6 +69,50 @@ function yieldTo(p, x, z, vx, vz, width, halfLength) {
   p.halt = abs(lateral)>lane || t<.55
 }
 
+// A rider cannot sidestep like a walker. Choose a traversable line once,
+// then steer along it until the approaching scooter has cleared our rear.
+function passHeading(p,s,zone,stairs){
+  if(!p.bike||!s.ride||abs(s.velocity)<1.25||abs(p.y-s.y)>1.3||p.wait>0){
+    p.pass=null
+    return
+  }
+  const direction=Math.sign(s.velocity)
+  const ux=-sin(s.drive)*direction,uz=-cos(s.drive)*direction
+  const x=p.x-s.x,z=p.z-s.z
+  const ahead=x*ux+z*uz
+  if(p.pass&&(ahead< -2||ux*p.pass.ux+uz*p.pass.uz<.86||ahead>32))p.pass=null
+  if(!p.pass){
+    const opposition=sin(p.yaw)*ux+cos(p.yaw)*uz
+    if(opposition<.48||ahead<1.3||p.vel<.5)return
+    const closing=abs(s.velocity)+p.vel*opposition
+    const time=(ahead-1.25)/closing
+    if(time>1.85)return
+    const lateral=z*ux-x*uz
+    const projected=lateral+(sin(p.yaw)*uz-cos(p.yaw)*ux)*p.vel*time
+    if(abs(lateral)>1.65&&abs(projected)>1.65&&lateral*projected>0)return
+    const prefer=abs(lateral)<.13?-1:Math.sign(lateral)
+    const run=clamp(time*p.vel,1.4,5.7)
+    for(const side of [prefer,-prefer]){
+      const delta=side*1.94-lateral
+      const dx=-ux*run-uz*delta,dz=-uz*run+ux*delta
+      const n=Math.ceil(hypot(dx,dz)/.21)
+      let y=p.y
+      for(let i=1;i<=n&&y!==null;i++){
+        y=validHeight(zone,p.x+dx*i/n,p.z+dz*i/n,y,.31,stairs)
+      }
+      if(y===null)continue
+      p.pass={ux,uz,offset:p.z*ux-p.x*uz+delta}
+      break
+    }
+    if(!p.pass)return
+  }
+  // Keep the chosen side in world coordinates if the player changes course.
+  const {ux:fx,uz:fz,offset}=p.pass
+  const remaining=offset-(p.z*fx-p.x*fz)
+  const slope=clamp(remaining/clamp(ahead*.125,.86,2.1),-1.22,1.22)
+  return atan2(fx+fz*slope,fz-fx*slope)
+}
+
 function avoidCars(p, cars, zone, stairs) {
   for (const car of cars) {
     const dx=p.x-car.x, dz=p.z-car.z
@@ -156,17 +200,18 @@ export function createCrowdMotion(list, random) {
       }
     }
     const playerX=s.x-p.x,playerZ=s.z-p.z,d=hypot(playerX,playerZ)
-    if(abs(p.y-s.y)<1.3 && d<(ride?3.45:1.65) && -playerX*sn-playerZ*cs>0){
+    const bypass=ride?passHeading(p,s,zone,stairs):undefined
+    if(bypass===undefined&&abs(p.y-s.y)<1.3 && d<(ride?3.45:1.65) && -playerX*sn-playerZ*cs>0){
       brake=min(brake,clamp((d-.78)/(ride?2.5:.95),0,1))
       left+=playerX*cs-playerZ*sn>0?1:-1
     }
     p.risk=0;p.halt=false
-    if(s.ride && abs(p.y-s.y)<1.3 && d<25)yieldTo(p,s.x,s.z,-sin(s.drive)*s.velocity,-cos(s.drive)*s.velocity,.48,.84)
+    if(bypass===undefined&&s.ride && abs(p.y-s.y)<1.3 && d<25)yieldTo(p,s.x,s.z,-sin(s.drive)*s.velocity,-cos(s.drive)*s.velocity,.48,.84)
     for(const c of cars)if(abs(p.y-c.y)<1.3)yieldTo(p,c.x,c.z,sin(c.yaw)*c.speed,cos(c.yaw)*c.speed,1.,2.07)
     const side=p.risk ? p.escapeX*cs-p.escapeZ*sn : 0
     p.dodge+=(side-p.dodge)*(1-Math.exp(-dt*9))
     const chat=s.talk===p || p.lost&&p.wait>0
-    const goal=chat?atan2(-playerX,-playerZ):p.angle+clamp(left,-1.12,1.12)
+    const goal=chat?atan2(-playerX,-playerZ):(bypass??p.angle)+clamp(left,-1.12,1.12)
     const delta=wrap(goal-p.yaw)
     const rate=ride?1.84:4.02
     const change=clamp(delta*(1-Math.exp(-dt*6)),-rate*dt,rate*dt)

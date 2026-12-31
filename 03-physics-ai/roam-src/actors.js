@@ -4,6 +4,9 @@
  * Each body uses a single indexed surface with per-vertex finish and a 16-joint rig.
  */
 import * as T from 'three'
+import {studentLook,viewSample} from './student-model.js'
+import {hairFor} from './student-hair.js'
+import {wristOffset} from './student-pose.js'
 import {animateWheels,gait,sampleVehicle,shoeCycle,vehiclePose} from './actor-motion.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
@@ -393,6 +396,110 @@ function helmetShell(g){
  g.box([0,-.006,-.062],[.103,.016,.015],DARK,soft)
  g.box([.027,-.005,-.068],[.021,.018,.012],RED,ink)
 }
+// Lift only the visor and the upper strap attachments on the human head rig.
+function fittedShell(g,far){
+ if(far)distantHelmet(g)
+ else helmetShell(g)
+ for(let i=1;i<g.xyz.length;i+=3)g.xyz[i]+=.036*T.MathUtils.smoothstep(g.xyz[i],.006,.118)
+}
+// Accessories are attached to the same articulated neck and chest as the
+// source GLBs. One cached surface per item, independent visibility per wearer.
+function frames(g,round){
+ const metal=round?0xa18462:0x3a2e29
+ for(const side of [-1,1]){
+  const rim=[]
+  for(let k=0;k<=24;k++){
+   const t=TAU*k/24,x=.034*side+.028*cos(t)
+   rim.push([x,.104+sin(t)*(round?.022:.020),-.134+.007*(x/.063)**2])
+  }
+  g.line(rim,round?.00096:.00134,metal,alloy,6)
+  g.line([[.062*side,.109,-.127],[.073*side,.109,-.112],[.078*side,.105,-.009],[.076*side,.095,.005]],.0017,metal,alloy)
+  g.box([side*.061,.109,-.128],[.006,.004,.003],0xdbbb78,alloy)
+ }
+ g.line([[-.008,.109,-.134],[0,.112,-.136],[.008,.109,-.134]],.0015,metal,alloy)
+}
+function addLenses(frame,round){
+ const glass=shared('眼镜镜片',()=>new T.MeshPhongMaterial({
+  color:0x819fab,specular:0xbdd9dd,shininess:58,transparent:true,
+  opacity:.08,depthWrite:false,side:T.DoubleSide,forceSinglePass:true
+ }))
+ const circle=shared('镜片曲面',()=>new T.CircleGeometry(1,36))
+ for(const side of [-1,1]){
+  const lens=attach(frame,new T.Mesh(circle,glass),side*.034,.104,-.131)
+  lens.scale.set(.0276,round?.0216:.0196,1)
+  lens.rotation.y=-side*.12
+ }
+}
+// Dimensions are measured at the three pullover necklines in the IK bind pose.
+function collar(g,index){
+ const [rx,rz,cz,front,back,c]=[
+   [.077,.054,-.006,.504,.540,0x95333b],
+   [.056,.048,-.004,.532,.560,0x665e87],
+   [.064,.050,.003,.528,.549,0x226c60],
+ ][index/2]
+ const count=48
+ for(let ring=0;ring<4;ring++){
+  const margin=[-.004,-.002,.007,.010][ring]
+  for(let i=0;i<count;i++){
+   const a=TAU*i/count,x=sin(a),z=-cos(a)
+   const y=mix(front,back,.5+.5*z)+[.004,.006,.002,-.003][ring]
+   const start=g.xyz.length/3
+   g.point(x*(rx+margin),y,cz+z*(rz+margin),x*.42,.87,z*.42,
+     tone(c,[.5,.96,.82,.59][ring]),cloth)
+   if(ring){
+    const next=i===count-1?start-count+1:start+1
+    g.idx.push(start-count,next,start,start-count,next-count,next)
+   }
+  }
+ }
+}
+function clubCamera(g){
+ for(const side of [-1,1]){
+  g.line([[.074*side,.481,-.113],[.092*side,.405,-.156],[.103*side,.342,-.186],[.078*side,.262,-.213]],.006,0x674832,cloth)
+  g.box([.086*side,.292,-.202],[.013,.021,.013],0xb3aca1,alloy,[.34,0,0])
+ }
+ g.box([0,.223,-.218],[.163,.093,.052],0x202930,soft,zero,.01)
+ g.box([0,.258,-.218],[.165,.022,.055],0xc7c8bf,alloy,zero,.005)
+ g.box([.014,.277,-.22],[.052,.025,.044],0x242f34,satin,zero,.006)
+ g.cyl([-.052,.275,-.218],.012,.01,0x17181c,satin)
+ for(const [r,z,c,f] of [[.044,-.249,DARK,satin],[.041,-.268,0x8d8881,alloy],[.039,-.279,0x15202b,satin],[.029,-.285,0x315778,lens]])
+  g.cyl([.009,.22,z],r,.018,c,f,axisX,24)
+ g.ball([.016,.232,-.295],[.006,.004,.001],0x89b0c0,lens)
+}
+function accessories(head,body){
+ let last=-1,item=null,hair=null,mouth=null,neckline=null
+ return (index,distance,tool,ride,showHair)=>{
+  if(last!==index){
+   item?.removeFromParent()
+   mouth?.removeFromParent()
+   neckline?.removeFromParent()
+   hair?.removeFromParent()
+   hair=null
+   last=index
+   const seam=[.602,.5935,.602,.595,.6015,.602][index]
+   // A recessed oral cavity closes the GLB's open lip seam at all view angles.
+   mouth=attach(head,part('口腔内侧',g=>g.ball(zero,[.030,.011,.008],0x331718,cloth,zero,12)),
+    0,seam-.566,index===5?-.117:-.106)
+   neckline=index%2===0?attach(body,part('针织领边 '+index,g=>collar(g,index))):null
+   item=null
+   if(index===2||index===3){
+    item=attach(head,part(index===2?'细金属框':'深色圆框',g=>frames(g,index===2)))
+    addLenses(item,index===2)
+   }
+   if(index===5)item=attach(body,part('摄影社 · 相机',clubCamera))
+  }
+  if(showHair&&!hair)hair=attach(head,hairFor(index))
+  if(hair)hair.visible=showHair
+  mouth.visible=distance<11||!Number.isFinite(distance)
+  if(neckline)neckline.visible=mouth.visible
+  if(!item)return
+  item.visible=distance<12||!Number.isFinite(distance)
+  if(index===5){
+   item.visible&&=!tool
+   item.rotation.x=ride?-.05:0
+  }
+ }
+}
 const grips={
  1:[[.111,.347,-.357],[.18,.305,-.324]],
  2:[[-.002,.427,-.519],[.156,.38,-.249]],
@@ -410,7 +517,8 @@ function propPose(m,item,k,a){
  }
 }
 const T0=.423,T1=.414,A0=.294,A1=.27
-export function makeHuman(seed=0){
+export function makeHuman(seed=0,{uniform=false}={}){
+ const look=uniform?null:studentLook(seed)
  const id=seed===0?0:(1+(Math.abs(Math.trunc(seed))-1)%12),o=outfit(id)
  const root=group(id===0?'行者 · 玩家':'同学 '+seed),bones=[]
  function bone(name,parent,x=0,y=0,z=0){
@@ -439,11 +547,15 @@ export function makeHuman(seed=0){
  const cycle={phase:Math.abs(seed*.381966)%1},bike=vehiclePose()
  let lastItem=0,tool=null,helmet=null,prevX=Infinity,prevZ=Infinity,forward=1,lateral=0
  let far=false
- const props={}
+ const props={},wear=accessories(head,body)
  function animate(p={}){
   const {time=0,speed=0,dt=0,ride=false,sit=false,jump=false,chat=false,kick=0,aim=0}=p
-  // Officers install a custom uniform after construction. Never replace it.
-  if(coarse&&(skin.geometry===geo||skin.geometry===coarse)){
+  if(id&&look&&!Number.isFinite(p.distance))p=viewSample(root,p)
+  const student=look?.apply(skin,p)
+  if(student){
+   far=distant(p,far)
+   root.userData.eyeHeight=student.height*.927
+  }else if(coarse&&(skin.geometry===geo||skin.geometry===coarse)){
    far=distant(p,far)
    skin.geometry=far?coarse:geo
   }
@@ -457,13 +569,18 @@ export function makeHuman(seed=0){
    lastItem=item
   }
   if(tool)propPose(tool,item,kick,aim)
-  const scale=ride?1:height
+  if(student)wear(look.index,p.distance,tool,ride,look.close)
+  const scale=ride?1:student?student.height/1.695:height
   skin.scale.setScalar(scale)
   pack.scale.setScalar(sit?.001:1)
   if(p.helmet&&!helmet)helmet=attach(head,part('安全头盔',helmetShell))
   if(helmet){
    helmet.visible=!!p.helmet
-   helmet.geometry=far?surface('安全头盔 · 远',distantHelmet):surface('安全头盔',helmetShell)
+   if(student){
+    helmet.scale.set(.797,.841,.858)
+    helmet.position.set(0,-.005,-.021)
+    helmet.geometry=surface(far?'贴合头盔 · 远':'贴合头盔',g=>fittedShell(g,far))
+   }else helmet.geometry=far?surface('安全头盔 · 远',distantHelmet):surface('安全头盔',helmetShell)
   }
   const t=time+seed*1.974,breathe=.005*sin(t*2.7)
   const fast=p.run?1:clamp((Math.abs(speed)-2.48)/2,0,1)
@@ -515,9 +632,17 @@ export function makeHuman(seed=0){
     chat?.105*sin(3*t):.135*sin(.96*t)+sway*.062*walking+.28*dodge,
     .03*cos(2*t)+.064*dodge)
   }
+  if(student&&!ride){
+   const aim=look.direction
+   head.rotation.y=mix(head.rotation.y,aim.yaw-body.rotation.y,aim.weight)
+   head.rotation.x+=aim.weight*(aim.pitch+.009*sin(1.08*t))
+   head.rotation.z*=1-.62*aim.weight
+  }
   invBody.copy(body.quaternion).invert()
   for(let d of pairs){
    const {a,step:foot}=d
+   const slim=student&&look.index%2===0
+   if(student)d.arm.position.set(a*(slim?.158:.173),slim?.416:.419,0)
    if(ride)target.set(.114*a,.284-y,-.233)
    else if(sit)target.set(.104*a,.087,-.46).sub(hip.position)
    else if(jump)target.set(.12*a,-.61+a*.055,.185-a*.152)
@@ -526,9 +651,12 @@ export function makeHuman(seed=0){
    d.foot.rotateX(jump?-.28:ride?.035:sit?0:foot.pitch)
    if(ride){
     // Solve in chassis space before shared pitch and banking are applied.
-    target.set(.285*a,1.057,.105).applyQuaternion(bike.steering)
+    target.set(.285*a,1.057,.105)
+    if(student)target.add(wristOffset)
+    target.applyQuaternion(bike.steering)
     target.z-=.56+.105;target.y-=y
-    target.applyQuaternion(invBody);target.y+=.045
+    target.applyQuaternion(invBody)
+    if(!student)target.y+=.045
    }else if(tool){
     target.set(...grips[item][a<0?0:1]);target.y+=item===4?aim*.075:item===5?aim*.22:0; if(item===5)target.z+=aim*.1
    }else if(sit)target.set(.138*a,.16,-.327)
@@ -536,19 +664,25 @@ export function makeHuman(seed=0){
    else if(chat&&a===1)target.set(.331,.324+.066*sin(5.1*t),-.317)
    else {
     const swing=foot.stride*walking
-    target.set(a*(.242+.009*cos(t)+.14*stumble)+.025*dodge,
+    target.set(a*((slim?.21:student?.229:.242)+.009*cos(t)+.14*stumble)+.025*dodge,
      -.09+.158*fast*walking+.062*swing*swing+breathe+.23*stumble,
      -.044+swing*forward*(.227+.091*fast)-walking*.148*fast-.18*stumble)
    }
    if(ride||tool||sit||chat)d.pole.set(a*.42,-.95,.49)
    else d.pole.set(a*.37,0,1)
    solve(d.arm,d.fore,d.hand,target,d.pole,A0,A1)
+   if(student&&ride)d.hand.quaternion.multiply(invBody).multiply(bike.steering)
+   else if(student&&!tool&&!jump){
+    d.hand.rotateZ(-a*(.062+.02*sin(t)))
+    d.hand.rotateY(a*.13)
+   }
   }
  }
  root.userData.animate=animate
+ root.userData.student=look
  root.userData.shotPose=(muzzle,eject)=>tool&&shotPose(tool,lastItem,muzzle,eject)
  root.userData.eyeHeight=height*1.583
- root.userData.dispose=()=>skin.skeleton.dispose()
+ root.userData.dispose=()=>{look?.dispose();skin.skeleton.dispose()}
  animate()
  return root
 }

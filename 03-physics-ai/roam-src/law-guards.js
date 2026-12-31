@@ -38,7 +38,7 @@ function uniform(skin) {
 }
 
 export function officer(index) {
-  const actor = makeHuman(10 + 12*index);
+  const actor = makeHuman(10 + 12*index,{uniform:true});
   actor.name = '保卫处 · 巡逻员 ' + (index + 1);
   const skin = actor.getObjectByProperty('isSkinnedMesh',true);
   if (skin?.geometry.attributes.finish && skin.skeleton.bones.some(b=>b.name==='肩背')) skin.geometry = uniform(skin);

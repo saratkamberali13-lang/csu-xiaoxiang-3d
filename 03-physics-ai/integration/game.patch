@@ -1,6 +1,14 @@
 --- a/02-story-gameplay/roam-src/game.js
 +++ b/02-story-gameplay/roam-src/game.js
-@@ -62,13 +62,13 @@
+@@ -7,6 +7,7 @@
+ import {traceSurface} from './trace.js'
+ import {makeRoom} from './interiors.js'
+ import {makeHuman,makeHands} from './actors.js'
++import {castRoom} from './cast-room.js'
+ import {people,dist} from './crowd.js'
+ import {activities,roomNames} from './life.js'
+ import {race} from './lap.js'
+@@ -62,16 +63,18 @@
   s.id=location.id;s.campus=location.name
   s.nearest=allPlaces.reduce((p,b)=>dist(s,p)<dist(s,b)?p:b)
   travelIndex=Math.max(0,location.places.indexOf(s.nearest))
@@ -17,7 +25,12 @@
  const gtaStory=createGtaStory(s,{campuses,travel,toast,play,save})
  const gtaLife=createGtaCampusLife(s,{campuses,toast,play,save})
  const gtaHud=createGtaHud(s,{gta,story:gtaStory,life:gtaLife,links,campuses,travel,ride,release,toast})
-@@ -181,6 +181,7 @@
++const cast=castRoom({s,renderer,scene,camera,hero,hands,release,toast,resize:size,
++ canOpen:()=>!busy&&!s.sky&&!s.panel&&!gtaHud.isOpen()&&!s.rush&&!s.lap&&!s.round})
+ function fly(){
+  if(s.sky){sky.land();return}
+  if(s.panel)close()
+@@ -181,6 +184,7 @@
   save();ui.update(s)
  }
  function stepReset(){
@@ -25,7 +38,7 @@
   if(s.rush)rush.cancel(true)
   stroll.stop()
   act.clearFX();s.scan=null;scanWait=0;photo=false;s.shutter=0
-@@ -215,7 +216,7 @@
+@@ -215,12 +219,12 @@
   const p=row.places[index]
   location=row;travelIndex=index
   Object.assign(s,{id:row.id,campus:row.name,place:p.name,x:p.x,z:p.z,y:zone.ground(p.x,p.z),pitch:p.pitch,yaw:p.yaw,nearest:p,nav:row.places[nav]||null,focus:null})
@@ -34,7 +47,13 @@
   if(silentBoot){
    await tick();draw(.016,true);await tick()
   }
-@@ -228,7 +229,7 @@
+  play('bell');save()
+- toast(nav>=0?(s.nav?'导航至 '+s.nav.name:'已到达 '+p.name):roomNames[p.type]?'已直达 '+row.name+' · '+p.name+'（按 E 进入'+roomNames[p.type]+'）':'已无缝抵达 '+row.name+' · '+p.name+'　·　G 叫车 · M 大地图 · Y 跨校路线')
++ toast(nav>=0?(s.nav?'导航至 '+s.nav.name:'已到达 '+p.name):roomNames[p.type]?'已直达 '+row.name+' · '+p.name+'（按 E 进入'+roomNames[p.type]+'）':'已无缝抵达 '+row.name+' · '+p.name+'　·　G 叫车 · 6 选择角色 · M 大地图 · Y 跨校路线')
+ }
+ function ride(b=null){
+  if(indoor||s.seated||s.jump>.15)return toast('请先回到室外平地')
+@@ -228,7 +232,7 @@
   const lost=crowd.mount(s,zone,b)
   play('bell')
   if(s.ride){
@@ -43,7 +62,7 @@
    if(lost){
     if(s.gtaMode==='gta')gta.addWanted(1,'强行征用路过电瓶车')
     toast('已抢到电瓶车　·　'+lost.name+' 正朝你喊话')
-@@ -236,7 +237,7 @@
+@@ -236,7 +240,7 @@
   }
  }
  function stop(){
@@ -52,7 +71,7 @@
  }
  function enter(p){
   if(s.ride||indoor||s.lap||!roomNames[p.type])return
-@@ -284,46 +285,24 @@
+@@ -284,46 +288,24 @@
  const wrap=x=>Math.atan2(sin(x),cos(x))
  let lastGround=0,pace=0
  function move(dt){
@@ -109,7 +128,22 @@
   if(!s.first&&s.item!==4){
    const boom=indoor?2.22:s.ride?4.76:s.seated?.outdoor?3.15:3.63
    const length=boom-s.aim*.98
-@@ -436,7 +415,7 @@
+@@ -411,12 +393,13 @@
+  }
+ }
+ function keyPress(e){
+- if(busy||e.ctrlKey||e.metaKey||e.altKey)return
++ if(busy||cast.isOpen()||e.ctrlKey||e.metaKey||e.altKey)return
+  const k=e.code
+  if(k==='Tab'||k==='Space'||k.startsWith('Arrow'))e.preventDefault()
+  if(e.repeat)return
+  audio.start()
+  if(k==='Escape'){clear();if(gtaHud.isOpen()){gtaHud.closeModal();return}if(s.panel)close();return}
++ if(k==='Digit6'){cast.open();return}
+  if(k==='KeyZ'&&!s.panel&&!gtaHud.isOpen()){gta.toggleMode();return}
+  if(k==='KeyU'&&!s.panel&&!gtaHud.isOpen()){gta.toggleHelmet();return}
+  if(k==='KeyO'&&!s.panel){gtaHud.openModal('story');return}
+@@ -436,7 +419,7 @@
    if(k==='KeyB'){rush.bell();play('bell')}
    if(!['KeyF','KeyN','KeyV','KeyT','KeyC'].includes(k))return
   }
@@ -118,27 +152,27 @@
   if(k==='KeyJ')event.ask()
   if(k==='KeyE'&&!s.lap){controls();act.action()}
   if(k==='KeyG'&&!s.lap)ride()
-@@ -458,12 +437,12 @@
+@@ -458,12 +441,12 @@
  document.addEventListener('pointerlockchange',()=>{s.locked=document.pointerLockElement===canvas;if(!s.locked)clear()})
  canvas.addEventListener('contextmenu',e=>e.preventDefault())
  canvas.addEventListener('wheel',e=>{
 - if(busy||s.item!==4||s.panel)return
-+ if(busy||s.item!==4||s.panel||gtaHud.isOpen())return
++ if(busy||s.item!==4||s.panel||gtaHud.isOpen()||cast.isOpen())return
   e.preventDefault()
   lens=clamp(lens*Math.exp(e.deltaY*(e.deltaMode===1?.027:.0014)),13,79)
  },{passive:false})
  canvas.addEventListener('mousedown',e=>{
 - if(s.sky||s.panel||busy)return
-+ if(s.sky||s.panel||gtaHud.isOpen()||busy)return
++ if(s.sky||s.panel||gtaHud.isOpen()||cast.isOpen()||busy)return
   audio.start()
   if(!s.locked){
    canvas.requestPointerLock?.()?.catch(()=>{})
-@@ -475,19 +454,21 @@
+@@ -475,19 +458,22 @@
  })
  addEventListener('mouseup',e=>{if(e.button===0)hold=false;if(e.button===2)aiming=false})
  document.addEventListener('mousemove',e=>{
 - if(s.sky||s.panel||busy||(!s.locked&&!(s.ride&&(e.buttons&1))))return
-+ if(s.sky||s.panel||gtaHud.isOpen()||busy||(!s.locked&&!(s.ride&&(e.buttons&1))))return
++ if(s.sky||s.panel||gtaHud.isOpen()||cast.isOpen()||busy||(!s.locked&&!(s.ride&&(e.buttons&1))))return
   const gain=.00214*(1-.49*s.aim)*(s.item===4?lens/66:1)
 - s.yaw-=e.movementX*gain
 - if(s.ride){s.drive=s.yaw;if(!down('KeyA','KeyD','ArrowLeft','ArrowRight'))s.turn=0}
@@ -151,6 +185,7 @@
   if(!zone)return
   if(resizePending)applySize()
 - const q=nowQ(),live=s.panel?0:dt
++ if(cast.isOpen()){cast.draw(dt);return}
 + const q=nowQ(),live=s.panel||gtaHud.isOpen()?0:dt
   if(s.cycle&&live)s.hour=(s.hour+live*.04)%24
   if(s.sky){
@@ -159,7 +194,7 @@
    elapsed+=live;sky.update(live)
    const curCid=zone.campusAt(s.x,s.z)
    if(curCid&&curCid!==s.id){location=campuses.find(c=>c.id===curCid)||location;s.id=location.id;s.campus=location.name}
-@@ -499,7 +480,15 @@
+@@ -499,7 +485,15 @@
    if(photo){takePhoto();s.shutter=0;toast('已保存航拍画面')}
    ui.update(s);audio.update(s,dt,elapsed);frameN++;return
   }
@@ -176,7 +211,7 @@
   links.update()
   stroll.update(live,elapsed)
   viewpoint(dt)
-@@ -512,8 +501,8 @@
+@@ -512,8 +506,8 @@
   event.update(live,elapsed)
   controls()
   if(s.rush)rush.update(live,elapsed)
@@ -187,3 +222,21 @@
   hero.userData.animate(p);hands.userData.animate(p)
   hands.visible=false
   if(!indoor&&q){
+@@ -540,7 +534,7 @@
+   if(!s.panel||frameN%3===0||s.panel==='settings'){draw(dt);frames++}else frameN++
+   if(t-since>1400){
+    s.fps=Math.round(frames*1000/(t-since));since=t;frames=0
+-   if(!s.panel&&nowQ()===1){
++   if(!s.panel&&!cast.isOpen()&&nowQ()===1){
+     if(s.fps<37)slow++;else slow=0
+     if(slow>=2&&scale>.70){scale=Math.max(.69,scale-.105);slow=0;size()}
+     if(s.fps>58&&scale<1){scale=Math.min(1,scale+.043);size()}
+@@ -555,4 +549,7 @@
+ if(locationForQA())window.verify={s,sky,links,rush,stroll,trace,keys,command,act,crowd,camera,hero,hands,renderer,controls,pass,draw,travel,leave,ride,enter,inside:()=>indoor,zone:()=>zone,ready:()=>!busy,gta,gtaTraffic,gtaLaw,gtaStory,gtaLife,gtaHud}
+ function locationForQA(){return new URLSearchParams(window.location.search).has('verify')}
+ const first=campuses.find(c=>c.id===saved.id)||campuses[0]
+-initWorld(first,first.places[saved.index]?saved.index:0).then(()=>requestAnimationFrame(frame))
++initWorld(first,first.places[saved.index]?saved.index:0).then(()=>{
++ requestAnimationFrame(frame)
++ if(!busy&&window.location.hash==='#cast')cast.open()
++})
