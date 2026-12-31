@@ -41,19 +41,33 @@ def test():
                             '--test', '--test-concurrency=1', *map(str, cases)], cwd=ROOT)
 
 
+def integrate(stage):
+    # Read both inputs in universal-newline mode. On Windows the outer patch
+    # can be checked out as CRLF before Git sees the nested .gitattributes.
+    entry = stage / ENTRY
+    source = entry.read_text(encoding='utf-8')
+    if 'gta.motion.step(' in source and 'cast.draw(' in source:
+        return
+    patch = PATCH.read_text(encoding='utf-8')
+    files = [line for line in patch.splitlines() if line.startswith(('--- ', '+++ '))]
+    if files != ['--- a/' + ENTRY, '+++ b/' + ENTRY]:
+        raise SystemExit('接线补丁必须只涉及游戏入口。')
+    # Only a copy under .csucache can be passed to this function.
+    relative = stage.resolve().relative_to(CACHE.resolve())
+    if not relative.parts or not relative.name.startswith('physics-'):
+        raise ValueError('无效的临时预览目录。')
+    entry.write_bytes(source.encode('utf-8'))
+    cmd = ['git', 'apply', '--directory=' + stage.relative_to(ROOT).as_posix()]
+    for opts in (['--check'], []):
+        subprocess.run([*cmd, *opts, '-'], input=patch.encode('utf-8'), cwd=ROOT, check=True)
+
+
 def build():
     CACHE.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=CACHE, prefix='physics-') as tmp:
         stage = Path(tmp)
         copy_inputs(stage)
-        # Do not touch the checkout. Check the patch against the exact staged source.
-        if 'gta.motion.step(' not in (stage / ENTRY).read_text(encoding='utf-8'):
-            files = [line for line in PATCH.read_text(encoding='utf-8').splitlines() if line.startswith(('--- ', '+++ '))]
-            if files != ['--- a/' + ENTRY, '+++ b/' + ENTRY]:
-                raise SystemExit('接线补丁必须只涉及游戏入口。')
-            cmd = ['git', 'apply', '--directory=' + stage.relative_to(ROOT).as_posix()]
-            subprocess.run([*cmd, '--check', str(PATCH)], cwd=ROOT, check=True)
-            subprocess.run([*cmd, str(PATCH)], cwd=ROOT, check=True)
+        integrate(stage)
         subprocess.run(['node', '05-core-qa/scripts/build.cjs'], cwd=stage, check=True)
         subprocess.run([sys.executable, '-X', 'utf8', '05-core-qa/scripts/verify_partitions.py'], cwd=stage, check=True)
         target = CACHE/'physics-preview'

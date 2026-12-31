@@ -14,6 +14,8 @@ python 03-physics-ai/preview.py --build-only  # 在临时副本接入入口、�
 python 03-physics-ai/preview.py               # 重新构建并启动 http://127.0.0.1:18937/
 ```
 
+Windows 用户如通过离线补丁安装整个 03 组，建议使用 `git -c core.autocrlf=false apply 03-physics-ai.patch`，避免首次应用时改写内层补丁的换行符。预览脚本支持 LF 和 CRLF 两种换行。
+
 可用 `--port 18939` 指定另一端口。预览输出在 `.csucache/physics-preview/runtime/`。脚本只在副本上应用入口补丁，不会写回 02 或仓库的 `runtime/`。
 
 ## 六名学生与选角
